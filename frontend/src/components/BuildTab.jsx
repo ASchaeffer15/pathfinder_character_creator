@@ -507,25 +507,66 @@ export default function BuildTab({ character, onUpdateCharacter }) {
                 </div>
 
                 {/* Heritages for chosen ancestry */}
-                {currentAncestry.heritages && currentAncestry.heritages.length > 0 && (
-                  <div>
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-gold)', fontWeight: 700, marginBottom: '0.5rem' }}>
-                      Select Heritage for {character.ancestry}:
-                    </div>
-                    <div className="pb-select-grid">
-                      {currentAncestry.heritages.map((her) => (
-                        <div
-                          key={her.id}
-                          className={`pb-select-card ${character.heritage.toLowerCase() === her.name.toLowerCase() ? 'selected' : ''}`}
-                          onClick={() => handleSelectHeritage(her)}
-                        >
-                          <div className="pb-select-card-name">{her.name}</div>
-                          <div className="pb-select-card-desc">{her.description}</div>
+                {currentAncestry.heritages && currentAncestry.heritages.length > 0 && (() => {
+                  const specificHeritages = currentAncestry.heritages.filter(h => !h.is_versatile);
+                  const versatileHeritages = currentAncestry.heritages.filter(h => h.is_versatile);
+
+                  return (
+                    <div>
+                      {specificHeritages.length > 0 && (
+                        <div style={{ marginBottom: '1.25rem' }}>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--text-gold)', fontWeight: 700, marginBottom: '0.5rem' }}>
+                            {character.ancestry} Specific Heritages:
+                          </div>
+                          <div className="pb-select-grid">
+                            {specificHeritages.map((her) => (
+                              <div
+                                key={her.id}
+                                className={`pb-select-card ${character.heritage.toLowerCase() === her.name.toLowerCase() ? 'selected' : ''}`}
+                                onClick={() => handleSelectHeritage(her)}
+                              >
+                                <div className="pb-select-card-name">{her.name}</div>
+                                <div className="pb-select-card-desc">{her.description}</div>
+                              </div>
+                            ))}
+                          </div>
                         </div>
-                      ))}
+                      )}
+
+                      {versatileHeritages.length > 0 && (
+                        <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: '0.5rem' }}>
+                            <span style={{ fontSize: '0.8rem', color: '#38bdf8', fontWeight: 700 }}>
+                              ✦ Universal Versatile Heritages (Selectable by any Ancestry):
+                            </span>
+                            <span className="pb-pill-tag" style={{ background: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8', border: '1px solid rgba(56, 189, 248, 0.3)', fontSize: '0.68rem', padding: '1px 6px' }}>
+                              Remaster Versatile
+                            </span>
+                          </div>
+                          <div className="pb-select-grid">
+                            {versatileHeritages.map((her) => (
+                              <div
+                                key={her.id}
+                                className={`pb-select-card ${character.heritage.toLowerCase() === her.name.toLowerCase() ? 'selected' : ''}`}
+                                onClick={() => handleSelectHeritage(her)}
+                              >
+                                <div className="pb-select-card-name" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                  <span>{her.name}</span>
+                                  {her.rarity && (
+                                    <span style={{ fontSize: '0.65rem', color: her.rarity === 'Rare' ? '#f43f5e' : '#38bdf8', textTransform: 'uppercase' }}>
+                                      {her.rarity}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="pb-select-card-desc">{her.description}</div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
               </div>
             )}
           </div>
@@ -728,25 +769,43 @@ export default function BuildTab({ character, onUpdateCharacter }) {
                 </div>
 
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-gold)', fontWeight: 700, marginBottom: '0.5rem' }}>
-                  Available Level 1 Ancestry Feats for {character.ancestry}:
+                  Available Level 1 Ancestry &amp; Heritage Feats for {character.ancestry} ({character.heritage}):
                 </div>
                 <div className="pb-select-grid">
-                  {(ancestryFeatsDb[character.ancestry.toLowerCase()]?.[1] || ancestryFeatsDb["human"]?.[1] || []).map((feat) => {
-                    const selected = isFeatSelected(feat.name);
-                    return (
-                      <div
-                        key={feat.id}
-                        className={`pb-select-card ${selected ? 'selected' : ''}`}
-                        onClick={() => handleSelectFeat(feat, "Level 1 Ancestry")}
-                      >
-                        <div className="pb-select-card-name" style={{ display: 'flex', justifyContent: 'space-between' }}>
-                          <span>{feat.name}</span>
-                          {selected && <span style={{ color: '#10b981', fontSize: '0.7rem' }}>✓ Selected</span>}
+                  {(() => {
+                    const heritageKey = character.heritage?.toLowerCase()?.replace(/[^a-z0-9]+/g, '-') || '';
+                    const baseL1 = ancestryFeatsDb[character.ancestry.toLowerCase()]?.[1] || ancestryFeatsDb["human"]?.[1] || [];
+                    const heritageL1 = ancestryFeatsDb[heritageKey]?.[1] || [];
+                    const combined = [];
+                    const seen = new Set();
+                    for (const f of [...baseL1, ...heritageL1]) {
+                      if (!seen.has(f.name.toLowerCase())) {
+                        seen.add(f.name.toLowerCase());
+                        combined.push(f);
+                      }
+                    }
+                    return combined.map((feat) => {
+                      const selected = isFeatSelected(feat.name);
+                      return (
+                        <div
+                          key={feat.id}
+                          className={`pb-select-card ${selected ? 'selected' : ''}`}
+                          onClick={() => handleSelectFeat(feat, "Level 1 Ancestry")}
+                        >
+                          <div className="pb-select-card-name" style={{ display: 'flex', justifyContent: 'space-between' }}>
+                            <span>{feat.name}</span>
+                            {selected && <span style={{ color: '#10b981', fontSize: '0.7rem' }}>✓ Selected</span>}
+                          </div>
+                          <div className="pb-select-card-desc">{feat.description}</div>
+                          {feat.tags && feat.tags.length > 0 && (
+                            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', marginTop: 4 }}>
+                              [{feat.tags.join(', ')}]
+                            </div>
+                          )}
                         </div>
-                        <div className="pb-select-card-desc">{feat.description}</div>
-                      </div>
-                    );
-                  })}
+                      );
+                    });
+                  })()}
                 </div>
               </div>
             )}

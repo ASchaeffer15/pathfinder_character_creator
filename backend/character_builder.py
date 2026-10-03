@@ -29,6 +29,8 @@ ARCHETYPE_FEATS_DB = SRD_DATA.get("archetype_feats", {})
 SKILL_FEATS_DB = SRD_DATA.get("skill_feats", {})
 SPELLS_LIST = SRD_DATA.get("spells", [])
 WEAPONS_LIST = SRD_DATA.get("weapons", [])
+VERSATILE_HERITAGES_LIST = SRD_DATA.get("versatile_heritages", [])
+VERSATILE_HERITAGES_MAP = {v["name"].lower(): v for v in VERSATILE_HERITAGES_LIST}
 SPELLS_BY_NAME = {s["name"].lower(): s for s in SPELLS_LIST}
 WEAPONS_BY_NAME = {w["name"].lower(): w for w in WEAPONS_LIST}
 
@@ -241,18 +243,26 @@ def parse_user_intent(prompt: str) -> Dict[str, Any]:
     # 4. Heritage
     detected_heritage = None
     anc_obj = ANC_MAP.get(detected_ancestry.lower())
-    if anc_obj and anc_obj.get("heritages"):
+
+    # Check for Versatile Heritages mentioned directly in prompt (e.g. Nephilim, Dragonblood, Changeling, Dhampir, Tiefling)
+    for v_lower, v_obj in sorted(VERSATILE_HERITAGES_MAP.items(), key=lambda x: len(x[0]), reverse=True):
+        if re.search(r'\b' + re.escape(v_lower) + r'\b', p_lower):
+            detected_heritage = v_obj["name"]
+            break
+
+    if not detected_heritage and anc_obj and anc_obj.get("heritages"):
         for h in anc_obj["heritages"]:
-            if h["name"].lower() in p_lower:
+            if len(h["name"]) >= 4 and h["name"].lower() in p_lower:
                 detected_heritage = h["name"]
                 break
+
     if not detected_heritage:
         h_m = re.search(r'heritage\s*(?:is|:|:=|=)?\s*([a-zA-Z\s\'-]+?)(?:,|\.|\n|$)', p_lower)
         if h_m:
             detected_heritage = h_m.group(1).strip().title()
         else:
             # Pick a heritage that matches the ancestry name directly
-            specific = [h["name"] for h in anc_obj.get("heritages", []) if detected_ancestry.lower() in h["name"].lower()]
+            specific = [h["name"] for h in anc_obj.get("heritages", []) if detected_ancestry.lower() in h["name"].lower() and not h.get("is_versatile")]
             if specific:
                 detected_heritage = specific[0]
             elif anc_obj and anc_obj.get("heritages"):
@@ -1227,7 +1237,7 @@ def build_character(
                         feat_type = "Skill"
                     elif "general" in t_lower:
                         feat_type = "General"
-                    elif any(a in t_lower for a in [ancestry.lower(), "leshy", "elf", "dwarf", "human", "orc", "goblin"]):
+                    elif any(a in t_lower for a in [ancestry.lower(), heritage.lower(), "leshy", "elf", "dwarf", "human", "orc", "goblin", "nephilim", "dragonblood", "changeling", "dhampir", "aiuvarin", "dromaar", "duskwalker", "beastkin", "aasimar", "tiefling"]):
                         feat_type = "Ancestry"
                 elif "dedication" in rf_clean.lower() or (active_archetype and active_archetype.lower() in rf_clean.lower()):
                     feat_type = "Archetype"
@@ -1583,7 +1593,11 @@ def build_character(
         "shieldRaised": False,
         "perception": perception_bonus,
         "perceptionProf": perception_prof,
-        "senses": "Darkvision, True Seeing" if level >= 15 else "Low-Light Vision",
+        "senses": (
+            ("Darkvision" if ancestry.lower() in ["dwarf", "goblin", "orc", "kobold", "catfolk"] or (ancestry.lower() in ["elf", "gnome", "halfling", "leshy"] and (heritage.lower() in VERSATILE_HERITAGES_MAP or "nephilim" in heritage.lower() or "dragonblood" in heritage.lower() or "changeling" in heritage.lower() or "dhampir" in heritage.lower())) else "Low-Light Vision")
+            + (" (Negative Healing / Void Healing)" if "dhampir" in heritage.lower() else "")
+            + (", True Seeing" if level >= 15 else "")
+        ),
         "saves": {
             "fortitude": fort_bonus,
             "reflex": ref_bonus,

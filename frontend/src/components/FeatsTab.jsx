@@ -35,10 +35,15 @@ export default function FeatsTab({ character, onUpdateCharacter }) {
       .flat()
       .map(f => ({ ...f, type: 'Class' }));
 
-    // 2. Ancestry Feats
-    const ancestryFeats = Object.values(srdData.ancestry_feats?.[ancKey] || srdData.ancestry_feats?.['human'] || {})
+    // 2. Ancestry & Versatile Heritage Feats
+    const heritageKey = character.heritage?.toLowerCase()?.replace(/[^a-z0-9]+/g, '-') || '';
+    const baseAncestryFeats = Object.values(srdData.ancestry_feats?.[ancKey] || srdData.ancestry_feats?.['human'] || {})
       .flat()
       .map(f => ({ ...f, type: 'Ancestry' }));
+    const heritageFeats = Object.values(srdData.ancestry_feats?.[heritageKey] || {})
+      .flat()
+      .map(f => ({ ...f, type: 'Ancestry', isHeritage: true }));
+    const ancestryFeats = [...baseAncestryFeats, ...heritageFeats];
 
     // 3. Skill Feats
     const skillFeats = Object.values(srdData.skill_feats || {})

@@ -66,42 +66,109 @@ def compile_aon():
             raw_ancestries = json.load(f)
     print(f"[*] Loaded {len(raw_ancestries)} ancestry records from AoN.")
 
-    # Map heritages to ancestries
+    # Map heritages to ancestries with comprehensive ancestry-specific alias map
     ancestry_names = set()
     for a in raw_ancestries:
         if a.get("type") == "Ancestry":
             ancestry_names.add(a.get("name"))
 
+    adj_map = {
+        "Dwarf": ["dwarf", "dwarven"],
+        "Elf": ["elf", "elven", "ancient elf", "arctic elf", "cavern elf", "seer elf", "whisper elf", "woodland elf"],
+        "Gnome": ["gnome", "gnomish", "chameleon gnome", "fey-touched gnome", "sensate gnome", "umbral gnome", "wellspring gnome", "vivacious gnome"],
+        "Goblin": ["goblin", "charhide goblin", "irongut goblin", "razortooth goblin", "snow goblin", "treetopper goblin", "unbreakable goblin"],
+        "Halfling": ["halfling", "gutsy halfling", "hillock halfling", "nomadic halfling", "twilight halfling", "wildwood halfling"],
+        "Human": ["human", "skilled heritage", "versatile human", "versatile heritage"],
+        "Leshy": ["leshy", "fungus leshy", "gourd leshy", "leaf leshy", "vine leshy", "cactus leshy", "lotus leshy", "fruit leshy", "root leshy", "seaweed leshy"],
+        "Orc": ["orc", "badlands orc", "battle-ready orc", "deep orc", "hold-scarred orc", "rainfall orc", "winter orc", "grave orc"],
+        "Ratfolk": ["ratfolk", "ysoki", "deep rat", "desert rat", "longsnout rat", "sewer rat", "shadow rat", "snow rat", "tunnel rat"],
+        "Catfolk": ["catfolk", "amurrun", "clawed catfolk", "hunting catfolk", "jungle catfolk", "nine-lives catfolk", "nine lives catfolk", "sable catfolk", "winter catfolk", "limber catfolk"],
+        "Lizardfolk": ["lizardfolk", "iruxi", "cliffscale", "frilled", "sandstrider", "scentsponge", "tidecaller", "unseen", "wetlander", "clouded"],
+        "Kobold": ["kobold", "cavern kobold", "dragonscaled", "spellscaled", "strongscaled", "tomb kobold", "venomscaled"],
+        "Tengu": ["tengu", "jinxed tengu", "mountain tengu", "sky tengu", "storm tengu", "squall tengu", "taloned tengu", "clawed tengu"],
+        "Hobgoblin": ["hobgoblin", "elfbane", "runemarked", "smokeworker", "warmarch", "warrenbred"],
+        "Gnoll": ["gnoll", "kholo", "ant-gnoll", "great gnoll", "mocking gnoll", "sweetbreath gnoll", "witch gnoll"],
+        "Kholo": ["kholo", "gnoll", "ant-gnoll", "great gnoll", "mocking gnoll", "sweetbreath gnoll", "witch gnoll"],
+        "Sprite": ["sprite", "draxie", "grig", "melixie", "nyktera", "pixie", "luminous sprite"],
+        "Automaton": ["automaton", "hunter automaton", "mageflier automaton", "sharpshooter automaton", "warrior automaton"],
+        "Android": ["android", "artisan android", "laborer android", "polymath android", "warrior android"],
+        "Kitsune": ["kitsune", "celestial kitsune", "dark kitsune", "earthly kitsune", "empty kitsune", "frozen kitsune"],
+        "Fetchling": ["fetchling", "bright fetchling", "deep fetchling", "liminal fetchling", "shadow fetchling", "wisp fetchling"],
+        "Strix": ["strix", "itnak-strix", "nightglider strix", "scavenger strix", "shoreline strix", "songbird strix", "windsnatcher strix"],
+        "Conrasu": ["conrasu", "rite of knowing", "rite of light", "rite of passage", "rite of the wheel"],
+        "Ghoran": ["ghoran", "ancient oak ghoran", "crimson blossom ghoran", "thorned ghoran", "whispering reed ghoran"],
+        "Goloma": ["goloma", "ambusher goloma", "frightful goloma", "insightful goloma", "ferocious goloma"],
+        "Kashrishi": ["kashrishi", "empathic kashrishi", "luminescent kashrishi", "spined kashrishi", "stealthy kashrishi", "thick-skinned kashrishi"],
+        "Nagaji": ["nagaji", "hooded nagaji", "sacred nagaji", "scalehide nagaji", "venomtail nagaji", "whipstinger nagaji"],
+        "Poppet": ["poppet", "ghost poppet", "stuffed poppet", "toy poppet", "windup poppet", "wish poppet"],
+        "Shisk": ["shisk", "delver shisk", "lorekeeper shisk", "quillcoat shisk", "spikeresistant shisk"],
+        "Shoony": ["shoony", "bloodhound shoony", "fishfinder shoony", "paddler shoony", "thickcoat shoony"],
+        "Vanara": ["vanara", "bendaraji vanara", "kapiraji vanara", "ragaraji vanara"],
+        "Vishkanya": ["vishkanya", "deep venom vishkanya", "mistcloak vishkanya", "slipscale vishkanya", "toxic vishkanya"],
+        "Awakened Animal": ["awakened animal", "flying animal", "large animal", "running animal", "swimming animal"],
+        "Surki": ["surki", "gemseeker surki", "magmacrawler surki", "trenchscuttler surki"],
+        "Athamaru": ["athamaru", "coral-climber athamaru", "kelp-swimmer athamaru", "seabed-diver athamaru"]
+    }
+
     heritages_by_ancestry: Dict[str, List[Dict[str, Any]]] = {}
-    versatile_heritages = []
 
     for h in all_heritages:
         h_name = h.get("name", "").strip()
         h_id = h.get("id") or re.sub(r'[^a-z0-9]+', '-', h_name.lower()).strip('-')
         desc = clean_aon_text(h.get("summary") or h.get("text", ""))[:250]
-        h_obj = {"id": h_id, "name": h_name, "description": desc}
+        h_obj = {"id": h_id, "name": h_name, "description": desc, "is_versatile": False}
 
         matched = False
         for anc in sorted(ancestry_names, key=lambda x: len(x), reverse=True):
-            # Check if ancestry name or common adjective appears in heritage name
-            adj_map = {"Dwarf": ["dwarf", "dwarven"], "Elf": ["elf", "elven"], "Gnome": ["gnome", "gnomish"]}
             patterns = adj_map.get(anc, [anc.lower()])
             if any(p in h_name.lower() for p in patterns):
                 heritages_by_ancestry.setdefault(anc.lower(), []).append(h_obj)
                 matched = True
                 break
-        if not matched:
-            versatile_heritages.append(h_obj)
 
-    # Also include versatile heritages from ancestry.json (Changeling, Dhampir, etc.)
-    for a in raw_ancestries:
-        if a.get("type") in ["Versatile Heritage", "Half-Human Heritage"]:
-            vh_name = a.get("name", "").strip()
-            vh_id = re.sub(r'[^a-z0-9]+', '-', vh_name.lower()).strip('-')
-            desc = clean_aon_text(a.get("summary") or a.get("text", ""))[:250]
-            if not any(v["name"].lower() == vh_name.lower() for v in versatile_heritages):
-                versatile_heritages.append({"id": vh_id, "name": vh_name, "description": desc})
+    # Extract Canonical Versatile Heritages from raw_ancestries
+    def vh_priority(v):
+        src = str(v.get("primary_source", "")).lower()
+        if "player core" in src or "rage of elements" in src:
+            return 0
+        if "tian xia" in src:
+            return 1
+        return 2
 
+    raw_vh_entries = [a for a in raw_ancestries if a.get("type") in ["Versatile Heritage", "Half-Human Heritage"]]
+    raw_vh_entries.sort(key=vh_priority)
+
+    compiled_versatile_heritages = []
+    seen_vh = set()
+
+    for v in raw_vh_entries:
+        v_name = v.get("name", "").strip()
+        if not v_name or v_name.lower() in seen_vh:
+            continue
+        seen_vh.add(v_name.lower())
+
+        v_id = re.sub(r'[^a-z0-9]+', '-', v_name.lower()).strip('-')
+        desc = clean_aon_text(v.get("summary") or v.get("text", ""))[:280]
+        rarity = v.get("rarity", "uncommon").capitalize()
+        source = v.get("primary_source", "Player Core")
+        traits = v.get("trait", [v_name])
+
+        vh_obj = {
+            "id": v_id,
+            "name": v_name,
+            "rarity": rarity,
+            "source": source,
+            "traits": traits,
+            "description": desc,
+            "is_versatile": True
+        }
+        compiled_versatile_heritages.append(vh_obj)
+
+    print(f"[+] Compiled {len(compiled_versatile_heritages)} canonical versatile heritages:")
+    for vh in compiled_versatile_heritages:
+        print(f"    - {vh['name']} ({vh['rarity']}, {vh['source']})")
+
+    # Compile Ancestries (append versatile heritages to each ancestry)
     compiled_ancestries = []
     seen_anc = set()
     for a in raw_ancestries:
@@ -132,17 +199,22 @@ def compile_aon():
         abilities = a.get("ability") or a.get("attribute") or ["Free"]
         flaws = a.get("ability_flaw") or a.get("attribute_flaw") or []
 
-        # Get specific heritages + append top versatile heritages
+        # Get specific heritages for this ancestry
         spec_heritages = heritages_by_ancestry.get(name.lower(), [])
         if not spec_heritages:
-            # Fallback default heritage
-            spec_heritages = [{"id": f"{name.lower()}-heritage", "name": f"Ancient {name}", "description": f"Carrying the revered traditions of the {name} kin."}]
-        
+            spec_heritages = [{"id": f"{name.lower()}-heritage", "name": f"Ancient {name}", "description": f"Carrying the revered traditions of the {name} kin.", "is_versatile": False}]
+
+        # Combine: Ancestry-specific heritages first, followed by all versatile heritages
         all_anc_heritages = list(spec_heritages)
-        # Add popular versatile heritages
-        for vh in versatile_heritages[:5]:
+        for vh in compiled_versatile_heritages:
             if not any(h["name"].lower() == vh["name"].lower() for h in all_anc_heritages):
-                all_anc_heritages.append(vh)
+                all_anc_heritages.append({
+                    "id": vh["id"],
+                    "name": vh["name"],
+                    "description": vh["description"],
+                    "is_versatile": True,
+                    "rarity": vh["rarity"]
+                })
 
         compiled_ancestries.append({
             "id": re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-'),
@@ -323,6 +395,8 @@ def compile_aon():
 
     known_class_ids = {c["id"]: c["name"] for c in compiled_classes}
     known_anc_ids = {a["id"]: a["name"] for a in compiled_ancestries}
+    for vh in compiled_versatile_heritages:
+        known_anc_ids[vh["id"]] = vh["name"]
 
     seen_feats = set()
     total_indexed_feats = 0
@@ -392,10 +466,18 @@ def compile_aon():
             if c_id in traits_lower or c_name.lower() in traits_lower:
                 class_feats_db.setdefault(c_id, {}).setdefault(lvl, []).append(feat_obj)
 
-        # Check Ancestry feats
+        # Check Ancestry and Versatile Heritage feats
         for a_id, a_name in known_anc_ids.items():
             if a_id in traits_lower or a_name.lower() in traits_lower:
                 ancestry_feats_db.setdefault(a_id, {}).setdefault(lvl, []).append(feat_obj)
+
+        # Remaster aliases: index legacy aasimar/tiefling into nephilim, half-elf into aiuvarin, half-orc into dromaar
+        if "aasimar" in traits_lower or "tiefling" in traits_lower:
+            ancestry_feats_db.setdefault("nephilim", {}).setdefault(lvl, []).append(feat_obj)
+        if "half-elf" in traits_lower:
+            ancestry_feats_db.setdefault("aiuvarin", {}).setdefault(lvl, []).append(feat_obj)
+        if "half-orc" in traits_lower:
+            ancestry_feats_db.setdefault("dromaar", {}).setdefault(lvl, []).append(feat_obj)
 
     # Ensure all archetypes that have feats are present in compiled_archetypes
     for arch_key in archetype_feats_db:
@@ -510,6 +592,7 @@ def compile_aon():
         "srd_source": "Archives of Nethys (via LukasParke/archives-of-nethys-scraper)",
         "version": "2.0 Remaster + AoN Live Data",
         "ancestries": compiled_ancestries,
+        "versatile_heritages": compiled_versatile_heritages,
         "backgrounds": compiled_backgrounds,
         "classes": compiled_classes,
         "archetypes": compiled_archetypes,

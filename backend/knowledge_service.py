@@ -64,6 +64,21 @@ class KnowledgeService:
             chunk_overlap=50
         )
 
+        # Ingest Versatile Heritages
+        vh_file = os.path.join(DATA_DIR, "Pathfinder_2e_Remaster_Versatile_Heritages.txt")
+        if os.path.exists(vh_file):
+            try:
+                with open(vh_file, "r", encoding="utf-8") as f:
+                    vh_text = f.read()
+                self.ingest_text(
+                    title="Pathfinder 2e Remaster Versatile Heritages.txt",
+                    text=vh_text,
+                    chunk_size=450,
+                    chunk_overlap=50
+                )
+            except Exception as e:
+                print(f"[!] Notice loading versatile heritages knowledge: {e}")
+
     def _save_store(self):
         """Persists knowledge documents and chunks."""
         try:

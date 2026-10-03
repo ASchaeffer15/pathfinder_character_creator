@@ -1,0 +1,75 @@
+Pathfinder 2e Remaster Versatile Heritages & Ancestry Rules:
+
+1. Universal Versatile Heritage System:
+A Versatile Heritage is a heritage representing unusual lineage, planar infusion, or mystical essence that can be selected by ANY ancestry (Human, Elf, Dwarf, Goblin, Orc, Leshy, Halfling, Catfolk, Kobold, etc.) instead of an ancestry-specific heritage.
+When you choose a versatile heritage:
+- You gain the trait of that versatile heritage (for example: Nephilim, Dragonblood, Changeling, Dhampir).
+- Senses Rule: Most versatile heritages grant low-light vision. If your base ancestry already had low-light vision, you gain darkvision instead! If your base ancestry already had darkvision, you retain darkvision.
+- Feat Selection Rule: Whenever your character gains an Ancestry Feat (at 1st level, 5th level, 9th level, 13th level, and 17th level), you can select an ancestry feat from your base ancestry OR a feat with your versatile heritage's trait.
+
+2. Nephilim (Remaster Planar Scion - Player Core pg. 78, Uncommon):
+Mortal beings touched by the divine or extraplanar energy of the Outer Sphere, encompassing celestials (angels, archons, azatas) and fiends (demons, devils, daemons). Replaces and unifies legacy Aasimar and Tiefling heritages.
+- Traits: Nephilim, Planar Scion.
+- Senses: Low-light vision (upgraded to darkvision if ancestry already has low-light vision).
+- Key Feats: Angelkin, Hellspawn, Pitborn, Musetouched, Lawbringer, Halo, Nephilim Wings, Celestial Resistance, Fiendish Resistance.
+
+3. Dragonblood (Player Core 2 pg. 44, Uncommon):
+Mortals born of draconic lineage or blessed by dragons.
+- Traits: Dragonblood.
+- Senses: Low-light vision (or darkvision if already possessed).
+- Dragon Lineages: Arcane (Imperial), Divine (Miraculous), Occult (Esoteric), or Primal (Chromatic/Metallic).
+- Key Feats: Dragon Breath (breath weapon), Dragon Claws, Dragon Scales, Draconic Senses, Dragon Wings, Draconic Frenzy.
+
+4. Aiuvarin (Remaster Half-Elf - Player Core pg. 74, Common):
+Children of human and elven ancestry who bridge two worlds with grace and adaptability.
+- Traits: Aiuvarin, Elf, Human.
+- Senses: Low-light vision.
+- Key Feats: Elf Atavism, Supernatural Charm, Inspire Imitation, Ageless Patience.
+
+5. Dromaar (Remaster Half-Orc - Player Core pg. 75, Common):
+Children of human and orc ancestry possessing immense endurance and physical tenacity.
+- Traits: Dromaar, Human, Orc.
+- Senses: Low-light vision.
+- Key Feats: Orc Ferocity, Monstrous Peacemaker, Overlooked Mastermind, Pincer Claws.
+
+6. Changeling (Player Core pg. 76, Uncommon):
+Children of malevolent hags fostered among mortal parents, possessing innate occult magic and pointed claws.
+- Traits: Changeling.
+- Senses: Low-light vision.
+- Key Feats: Changeling Lore, Brine May, Callow May, Dream May, Slag May, Accursed Claws, Mist Vision, Hag Magic.
+
+7. Dhampir (Player Core 2 pg. 40, Uncommon):
+Mortal scions of vampires walking the threshold between life and undeath.
+- Traits: Dhampir.
+- Senses: Low-light vision.
+- Special Rule: Void Healing (Negative Healing). Damaged by vitality (positive/healing) energy, healed by void (negative/unholy) energy.
+- Key Feats: Fangs, Eyes of the Night, Necromantic Sense, Daywalker, Vampire Senses, Form of the Bat.
+
+8. Duskwalker (Player Core 2 pg. 48, Uncommon):
+Souls granted a second mortal life by the psychopomps of the Boneyard to maintain cosmic balance.
+- Traits: Duskwalker.
+- Senses: Low-light vision.
+- Special Rule: Cannot be turned into undead.
+- Key Feats: Ghost Hunter, Boneyard Lore, Spirit Striker, Ward Against Corruption.
+
+9. Beastkin (Ancestry Guide pg. 72, Rare):
+Mortals infused with the primal spirit and essence of a werecreature or wild animal.
+- Traits: Beastkin.
+- Senses: Low-light vision.
+- Features: Change Shape (Hybrid Form or Critter Shape), Jaws, Claws.
+
+10. Geniekin (Rage of Elements & Ancestry Guide, Uncommon):
+Mortals carrying the elemental essence of genies and the Inner Planes.
+- Ardande (Wood Geniekin): Plant traits, wood magic, photosynthesis.
+- Talos (Metal Geniekin): Metallic skin, lightning rod, conduct electricity.
+- Ifrit (Fire Geniekin): Fire resistance, blaze vision, inner fire.
+- Oread (Earth Geniekin): Tremorsense, earth resistance, burrow.
+- Suli (Elemental Geniekin): Four elemental affinities, elemental assault.
+- Sylph (Air Geniekin): Feather fall, wind glider, wings of air.
+- Undine (Water Geniekin): Swim speed, amphibious, mist vision.
+
+11. Hungerseed (Tian Xia Character Guide, Uncommon):
+Mortal descendants of Oni bearing horns and ferocious physical prowess.
+
+12. Reflection (Dark Archive, Rare):
+Living mirrored duplicates who escaped the glass realm into true reality.

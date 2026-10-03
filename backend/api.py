@@ -68,6 +68,9 @@ class BuildCharacterRequest(BaseModel):
     weapon_preference: Optional[str] = None
     hero_name: Optional[str] = None
 
+class StorageConfigRequest(BaseModel):
+    storage_dir: str
+
 # API Endpoints
 @app.get("/api/health")
 def health_check():
@@ -77,6 +80,25 @@ def health_check():
 def get_model_status():
     """Returns current model status, hardware info, GPU VRAM, and storage capacity."""
     return model_service.get_system_status()
+
+@app.get("/api/model/storage-config")
+def get_model_storage_config():
+    """Returns the current model and cache storage directory configuration."""
+    return model_service.get_storage_info()
+
+@app.post("/api/model/storage-config")
+def set_model_storage_config(req: StorageConfigRequest):
+    """Updates and persists the model storage directory (e.g. directing weights to D: drive)."""
+    try:
+        updated_info = model_service.set_storage_dir(req.storage_dir)
+        return {
+            "success": True,
+            "message": f"Storage directory updated to {req.storage_dir}",
+            "storage_info": updated_info,
+            "system_status": model_service.get_system_status()
+        }
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 @app.post("/api/model/load")
 def load_model(req: ModelLoadRequest):

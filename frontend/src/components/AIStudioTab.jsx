@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { 
   Cpu, FileText, Upload, Sparkles, HardDrive, CheckCircle2, 
   AlertTriangle, Play, Database, Search, RefreshCw, Trash2, Code2,
-  FileSpreadsheet, Download, Plus, Check, Layers, HelpCircle, BookOpen, ExternalLink
+  FileSpreadsheet, Download, Plus, Check, Layers, HelpCircle, BookOpen, ExternalLink,
+  FolderOpen, ShieldCheck, Save
 } from 'lucide-react';
 
 export default function AIStudioTab({ character, onUpdateCharacter }) {
@@ -12,6 +13,11 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
   const [deviceMap, setDeviceMap] = useState('cuda');
   const [loadingModel, setLoadingModel] = useState(false);
   const [loadNotice, setLoadNotice] = useState('');
+
+  // Storage Location Configuration
+  const [storageDir, setStorageDir] = useState('');
+  const [savingStorage, setSavingStorage] = useState(false);
+  const [storageSaveMsg, setStorageSaveMsg] = useState(null);
 
   // Custom Feats Excel States
   const [customFeats, setCustomFeats] = useState([]);
@@ -54,6 +60,9 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
       if (res.ok) {
         const data = await res.json();
         setModelStatus(data);
+        if (data.storage_dir && !storageDir) {
+          setStorageDir(data.storage_dir);
+        }
       }
     } catch (e) {
       console.log("Backend offline or local mode:", e);
@@ -234,6 +243,33 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
     } finally {
       setLoadingModel(false);
       setTimeout(fetchModelStatus, 1500);
+    }
+  };
+
+  const handleSaveStorageDir = async () => {
+    if (!storageDir.trim()) return;
+    setSavingStorage(true);
+    setStorageSaveMsg(null);
+    try {
+      const res = await fetch('/api/model/storage-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ storage_dir: storageDir.trim() })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setStorageSaveMsg({
+          type: 'success',
+          text: `Storage directory set to: ${data.storage_info.storage_dir} (${data.storage_info.free_disk_gb} GB free on drive ${data.storage_info.drive})`
+        });
+        fetchModelStatus();
+      } else {
+        setStorageSaveMsg({ type: 'error', text: data.detail || 'Failed to update storage directory' });
+      }
+    } catch (err) {
+      setStorageSaveMsg({ type: 'error', text: err.message });
+    } finally {
+      setSavingStorage(false);
     }
   };
 
@@ -489,7 +525,14 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
                   gap: 8,
                   padding: '0.65rem 1rem',
                   fontWeight: 700,
-                  fontSize: '0.85rem'
+                  fontSize: '0.85rem',
+                  color: '#ffffff',
+                  background: 'linear-gradient(135deg, #d97706 0%, #b45309 100%)',
+                  border: '1px solid #f59e0b',
+                  borderRadius: '6px',
+                  boxShadow: '0 2px 8px rgba(217, 119, 6, 0.4)',
+                  textShadow: '0 1px 2px rgba(0, 0, 0, 0.6)',
+                  cursor: 'pointer'
                 }}
               >
                 <Download size={16} />
@@ -905,6 +948,85 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
             </div>
           </div>
 
+          {/* Configurable Model Storage & Download Directory */}
+          <div style={{
+            background: 'var(--bg-primary)',
+            border: '1px solid var(--border-medium)',
+            borderRadius: '8px',
+            padding: '0.85rem 1rem',
+            marginBottom: '1rem'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <FolderOpen size={16} color="var(--gold-500)" />
+                <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-gold)' }}>
+                  Model Storage &amp; Cache Directory
+                </span>
+                <span className="pb-pill-tag" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)', fontSize: '0.72rem' }}>
+                  <ShieldCheck size={12} />
+                  <span>C: Drive Protected &bull; {modelStatus?.storage_drive || 'D:'} Drive ({modelStatus?.free_disk_gb || '1700+'} GB Free)</span>
+                </span>
+              </div>
+              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                All Hugging Face weights and tensors are strictly saved to this folder
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                type="text"
+                value={storageDir}
+                onChange={(e) => setStorageDir(e.target.value)}
+                placeholder="e.g. D:\CodingProjects\pathfinder_character_creator\models"
+                style={{
+                  flex: 1,
+                  fontSize: '0.82rem',
+                  fontFamily: 'var(--font-mono)',
+                  background: 'var(--bg-card)',
+                  color: '#ffffff',
+                  border: '1px solid var(--border-subtle)',
+                  padding: '0.45rem 0.75rem',
+                  borderRadius: '4px'
+                }}
+              />
+              <button
+                className="pb-btn pb-btn-primary"
+                onClick={handleSaveStorageDir}
+                disabled={savingStorage}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '0.45rem 0.9rem',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  color: '#ffffff',
+                  background: 'linear-gradient(135deg, #d97706 0%, #b45309 100%)',
+                  border: '1px solid #f59e0b',
+                  borderRadius: '4px',
+                  cursor: 'pointer'
+                }}
+              >
+                <Save size={14} />
+                <span>{savingStorage ? 'Saving...' : 'Set Storage Path'}</span>
+              </button>
+            </div>
+
+            {storageSaveMsg && (
+              <div style={{
+                marginTop: 8,
+                fontSize: '0.75rem',
+                color: storageSaveMsg.type === 'success' ? '#10b981' : '#ef4444',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6
+              }}>
+                {storageSaveMsg.type === 'success' ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
+                <span>{storageSaveMsg.text}</span>
+              </div>
+            )}
+          </div>
+
           {/* Model Selection and Controls */}
           <div className="pb-grid-3" style={{ marginBottom: '1rem' }}>
             <div style={{ background: 'var(--bg-primary)', padding: '0.75rem', borderRadius: '6px' }}>
@@ -960,7 +1082,23 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
                   className="pb-btn pb-btn-primary"
                   onClick={handleLoadModel}
                   disabled={loadingModel || modelStatus?.loading}
-                  style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+                  style={{
+                    flex: 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    padding: '0.5rem 0.85rem',
+                    fontWeight: 700,
+                    fontSize: '0.82rem',
+                    color: '#ffffff',
+                    background: 'linear-gradient(135deg, #d97706 0%, #b45309 100%)',
+                    border: '1px solid #f59e0b',
+                    borderRadius: '6px',
+                    boxShadow: '0 2px 8px rgba(217, 119, 6, 0.4)',
+                    textShadow: '0 1px 2px rgba(0, 0, 0, 0.6)',
+                    cursor: loadingModel || modelStatus?.loading ? 'not-allowed' : 'pointer'
+                  }}
                   title="Verify file integrity and load layers onto RTX 3080 Ti"
                 >
                   {loadingModel && !modelStatus?.is_model_loaded ? (
@@ -991,7 +1129,9 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
                     cursor: modelStatus?.is_model_loaded ? 'pointer' : 'not-allowed',
                     padding: '0.4rem 0.75rem',
                     fontSize: '0.82rem',
-                    fontWeight: 600
+                    fontWeight: 600,
+                    borderRadius: '6px',
+                    textShadow: modelStatus?.is_model_loaded ? '0 1px 2px rgba(0,0,0,0.6)' : 'none'
                   }}
                   title="Offload model from GPU memory to free VRAM and switch back to Zero-Latency Rules Engine"
                 >

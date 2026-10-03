@@ -48,6 +48,24 @@ class DualModelService:
             if self.cuda_available else 0.0
         )
 
+        # Storage directory setup (models, Hugging Face caches, GGUFs)
+        # Default to a dedicated 'models' directory in this project root on D: drive (sparing C:)
+        self.config_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "storage_config.json"))
+        default_storage_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "models"))
+        self.storage_dir = default_storage_dir
+
+        if os.path.exists(self.config_path):
+            try:
+                import json
+                with open(self.config_path, "r", encoding="utf-8") as f:
+                    cfg = json.load(f)
+                    if cfg.get("storage_dir"):
+                        self.storage_dir = os.path.abspath(cfg["storage_dir"])
+            except Exception as e:
+                print(f"[!] Warning reading storage_config.json: {e}", flush=True)
+
+        self._apply_storage_dir(self.storage_dir)
+
         # Engine state
         self.mode = "dual_paired"  # "dual_paired" | "llama3_2" | "pathfinder_ai"
         self.status = "ready_gpu" if self.cuda_available else "ready_cpu"
@@ -63,9 +81,45 @@ class DualModelService:
         self.loaded_gguf_file = None
         self.verification_info = None
 
+    def _apply_storage_dir(self, path: str):
+        """Points all HuggingFace and PyTorch cache directories to this storage location."""
+        self.storage_dir = os.path.abspath(path)
+        os.makedirs(self.storage_dir, exist_ok=True)
+        os.environ["HF_HOME"] = self.storage_dir
+        os.environ["TRANSFORMERS_CACHE"] = self.storage_dir
+        os.environ["HF_HUB_CACHE"] = os.path.join(self.storage_dir, "hub")
+
+    def set_storage_dir(self, new_dir: str) -> Dict[str, Any]:
+        """Sets and persists a custom storage directory for model weights and caches."""
+        if not new_dir or not new_dir.strip():
+            raise ValueError("Storage directory path cannot be empty.")
+        
+        target_dir = os.path.abspath(new_dir.strip())
+        os.makedirs(target_dir, exist_ok=True)
+        self._apply_storage_dir(target_dir)
+
+        import json
+        with open(self.config_path, "w", encoding="utf-8") as f:
+            json.dump({"storage_dir": self.storage_dir}, f, indent=2)
+
+        return self.get_storage_info()
+
+    def get_storage_info(self) -> Dict[str, Any]:
+        """Returns storage directory status and disk space telemetry."""
+        target = self.storage_dir if os.path.exists(self.storage_dir) else "."
+        total_disk, used_disk, free_disk = shutil.disk_usage(target)
+        drive_letter = os.path.splitdrive(self.storage_dir)[0] or "D:"
+        return {
+            "storage_dir": self.storage_dir,
+            "drive": drive_letter,
+            "free_disk_gb": round(free_disk / (1024**3), 2),
+            "total_disk_gb": round(total_disk / (1024**3), 2),
+            "used_disk_gb": round(used_disk / (1024**3), 2),
+        }
+
     def get_system_status(self) -> Dict[str, Any]:
         """Returns hardware, model, and storage telemetry."""
-        total_disk, used_disk, free_disk = shutil.disk_usage(".")
+        storage_info = self.get_storage_info()
         
         vram_free_gb = 0.0
         if self.cuda_available:
@@ -91,8 +145,10 @@ class DualModelService:
             "gpu_device": self.device_name,
             "vram_total_gb": self.vram_total_gb,
             "vram_free_gb": vram_free_gb,
-            "free_disk_gb": round(free_disk / (1024**3), 2),
-            "total_disk_gb": round(total_disk / (1024**3), 2),
+            "storage_dir": storage_info["storage_dir"],
+            "storage_drive": storage_info["drive"],
+            "free_disk_gb": storage_info["free_disk_gb"],
+            "total_disk_gb": storage_info["total_disk_gb"],
             "torch_version": torch.__version__,
             "verification_info": self.verification_info,
         }
@@ -100,10 +156,10 @@ class DualModelService:
     def verify_download(self, repo_id: str, filename: str) -> Dict[str, Any]:
         """
         Verifies Hugging Face repository metadata, file size, disk headroom,
-        and local cache before downloading.
+        and local storage cache before downloading.
         """
-        total_disk, used_disk, free_disk = shutil.disk_usage(".")
-        free_gb = free_disk / (1024**3)
+        storage_info = self.get_storage_info()
+        free_gb = storage_info["free_disk_gb"]
 
         info = {
             "verified": False,
@@ -112,14 +168,19 @@ class DualModelService:
             "cached": False,
             "local_path": None,
             "file_size_gb": 0.0,
-            "free_disk_gb": round(free_gb, 2),
-            "status": "Checking Hugging Face repository metadata..."
+            "free_disk_gb": free_gb,
+            "storage_dir": self.storage_dir,
+            "status": f"Checking Hugging Face repository metadata (Storage: {self.storage_dir})..."
         }
 
         try:
             from huggingface_hub import HfApi, try_to_load_from_cache
-            # 1. Check if already present in local Hugging Face cache
-            cached_file = try_to_load_from_cache(repo_id=repo_id, filename=filename)
+            # 1. Check if present in custom storage cache or directly in storage directory
+            cached_file = try_to_load_from_cache(repo_id=repo_id, filename=filename, cache_dir=self.storage_dir)
+            direct_file = os.path.join(self.storage_dir, filename)
+            if not cached_file and os.path.exists(direct_file):
+                cached_file = direct_file
+
             if cached_file and os.path.exists(cached_file):
                 size_bytes = os.path.getsize(cached_file)
                 size_gb = round(size_bytes / (1024**3), 2)
@@ -128,7 +189,7 @@ class DualModelService:
                     "cached": True,
                     "local_path": cached_file,
                     "file_size_gb": size_gb,
-                    "status": f"Verified in local cache ({size_gb} GB). Integrity confirmed, skipping download."
+                    "status": f"Verified in storage ({size_gb} GB on {self.storage_dir}). Skipping download."
                 })
                 return info
 
@@ -142,20 +203,20 @@ class DualModelService:
                 size_gb = round(size_bytes / (1024**3), 2)
                 info["file_size_gb"] = size_gb
                 
-                # Check disk space headroom
+                # Check disk space headroom in self.storage_dir
                 if free_gb < (size_gb + 2.0):
-                    info["status"] = f"Insufficient disk space! Needed: {size_gb} GB, Available: {round(free_gb, 2)} GB."
+                    info["status"] = f"Insufficient disk space on {self.storage_dir}! Needed: {size_gb} GB, Available: {free_gb} GB."
                     info["verified"] = False
                     return info
 
                 info.update({
                     "verified": True,
-                    "status": f"Verified remote file ({size_gb} GB). Disk headroom verified ({round(free_gb, 2)} GB free). Ready to download."
+                    "status": f"Verified remote file ({size_gb} GB). Headroom confirmed ({free_gb} GB free on {storage_info['drive']}). Ready to download to {self.storage_dir}."
                 })
             else:
                 info.update({
                     "verified": True,
-                    "status": f"Verified repository '{repo_id}'. Ready for secure download."
+                    "status": f"Verified repository '{repo_id}'. Ready for secure download to {self.storage_dir}."
                 })
         except Exception as e:
             info["status"] = f"Verification check: {str(e)[:120]}"
@@ -164,7 +225,7 @@ class DualModelService:
         return info
 
     def load_model_async(self, repo_id: str = LLAMA_CONVERSATIONAL_REPO, gguf_filename: str = LLAMA_CONVERSATIONAL_GGUF):
-        """Pre-verifies and asynchronously loads model to RTX 3080 Ti VRAM."""
+        """Pre-verifies and asynchronously loads model to RTX 3080 Ti VRAM using configured storage."""
         if self.loading:
             return False
 
@@ -173,7 +234,7 @@ class DualModelService:
             self.status = "loading"
             
             # Step 1: Pre-download verification
-            self.status_message = f"Verifying repository and file integrity for {gguf_filename} ({repo_id})..."
+            self.status_message = f"Verifying file integrity for {gguf_filename} ({repo_id}) in {self.storage_dir}..."
             print(f"[*] {self.status_message}", flush=True)
             verify_res = self.verify_download(repo_id, gguf_filename)
             self.verification_info = verify_res
@@ -186,11 +247,12 @@ class DualModelService:
                 return
 
             try:
-                # Step 2: Download / retrieve verified file
+                # Step 2: Download / retrieve verified file directly to configured storage_dir
                 from huggingface_hub import hf_hub_download
                 model_path = hf_hub_download(
                     repo_id=repo_id,
-                    filename=gguf_filename
+                    filename=gguf_filename,
+                    cache_dir=self.storage_dir
                 )
                 print(f"[+] Verified model file path: {model_path}", flush=True)
                 self.status_message = f"Offloading {gguf_filename} into {self.device_name} VRAM via Transformers..."
@@ -199,16 +261,22 @@ class DualModelService:
                 from transformers import AutoModelForCausalLM, AutoTokenizer
                 device = "cuda" if self.cuda_available else "cpu"
                 
-                print(f"[*] Loading model on device: {device}...", flush=True)
+                print(f"[*] Loading model on device: {device} (storage: {self.storage_dir})...", flush=True)
                 model = AutoModelForCausalLM.from_pretrained(
                     repo_id,
                     gguf_file=gguf_filename,
-                    device_map=device,
-                    torch_dtype="auto"
+                    cache_dir=self.storage_dir,
+                    device_map="auto" if self.cuda_available else "cpu",
+                    torch_dtype=torch.float16 if self.cuda_available else "auto",
+                    low_cpu_mem_usage=True
                 )
 
                 try:
-                    tok = AutoTokenizer.from_pretrained(repo_id, gguf_file=gguf_filename)
+                    tok = AutoTokenizer.from_pretrained(
+                        repo_id,
+                        gguf_file=gguf_filename,
+                        cache_dir=self.storage_dir
+                    )
                 except Exception:
                     tok = None
 
