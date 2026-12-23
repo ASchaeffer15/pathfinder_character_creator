@@ -454,6 +454,32 @@ export default function AIChatDrawer({
                 </button>
               )
             )}
+
+            {msg.sender === 'assistant' && msg.model_source && (
+              <div
+                style={{
+                  marginTop: '0.5rem',
+                  paddingTop: '0.35rem',
+                  borderTop: '1px solid rgba(148, 163, 184, 0.14)',
+                  fontSize: '0.67rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  color: msg.model_source.toLowerCase().includes('local llm') ? '#4ade80' : '#94a3b8'
+                }}
+              >
+                <span
+                  style={{
+                    width: 6,
+                    height: 6,
+                    borderRadius: '50%',
+                    background: msg.model_source.toLowerCase().includes('local llm') ? '#4ade80' : '#64748b',
+                    display: 'inline-block'
+                  }}
+                />
+                <span>{msg.model_source}</span>
+              </div>
+            )}
           </div>
         ))}
         {loading && (

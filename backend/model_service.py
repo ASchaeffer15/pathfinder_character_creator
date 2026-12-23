@@ -483,6 +483,7 @@ class DualModelService:
                 "load_progress": progress_snap,
                 "active_model": self.loaded_gguf_file if is_loaded else None,
                 "is_model_loaded": is_loaded,
+                "tokenizer_loaded": bool(self.active_tokenizer is not None or (is_loaded and hasattr(self.active_model_instance, "create_completion"))),
                 "cuda_available": self.cuda_available,
                 "cuda_hardware_available": self.cuda_hardware_available,
                 "gpu_hardware_name": self.gpu_hardware_name,
@@ -911,15 +912,17 @@ class DualModelService:
                     message=tok_msg,
                 )
 
-                try:
-                    tok = AutoTokenizer.from_pretrained(
-                        repo_id,
-                        gguf_file=gguf_filename,
-                        cache_dir=self.storage_dir,
-                        token=hf_token
+                tok = self._load_transformers_tokenizer(
+                    AutoTokenizer=AutoTokenizer,
+                    repo_id=repo_id,
+                    gguf_filename=gguf_filename,
+                    hf_token=hf_token,
+                )
+                if tok is None:
+                    raise RuntimeError(
+                        "Model weights loaded, but the tokenizer failed to initialize. "
+                        "Ensure sentencepiece, protobuf, and tiktoken are installed (pip install -r requirements-ai.txt)."
                     )
-                except Exception:
-                    tok = None
 
                 ready_msg = f"Model {gguf_filename} verified and active on {self.device_name}."
                 with self._lock:
@@ -982,11 +985,66 @@ class DualModelService:
         print(f"[+] {self.status_message}", flush=True)
         return {"success": True, "status": self.get_system_status()}
 
+    def _load_transformers_tokenizer(
+        self,
+        AutoTokenizer: Any,
+        repo_id: str,
+        gguf_filename: str,
+        hf_token: Optional[str],
+    ) -> Any:
+        """
+        Loads a tokenizer for a Transformers GGUF model with resilient fallbacks:
+        1. Direct GGUF tokenizer (fast)
+        2. Direct GGUF tokenizer (slow)
+        3. Matching public ungated base tokenizer repo (e.g. unsloth/Llama-3.2-3B-Instruct or Qwen2.5)
+        """
+        attempts = [
+            ("GGUF fast tokenizer", lambda: AutoTokenizer.from_pretrained(
+                repo_id, gguf_file=gguf_filename, cache_dir=self.storage_dir, token=hf_token
+            )),
+            ("GGUF slow tokenizer", lambda: AutoTokenizer.from_pretrained(
+                repo_id, gguf_file=gguf_filename, use_fast=False, cache_dir=self.storage_dir, token=hf_token
+            )),
+        ]
+
+        repo_lower = (repo_id + " " + gguf_filename).lower()
+        if "llama-3.2" in repo_lower or "llama3.2" in repo_lower or "llama-3" in repo_lower:
+            attempts.append((
+                "public Llama-3.2 fallback tokenizer (unsloth/Llama-3.2-3B-Instruct)",
+                lambda: AutoTokenizer.from_pretrained(
+                    "unsloth/Llama-3.2-3B-Instruct", cache_dir=self.storage_dir, token=hf_token
+                ),
+            ))
+        elif "pathfinder" in repo_lower or "qwen" in repo_lower:
+            attempts.append((
+                "public Qwen2.5 fallback tokenizer (Qwen/Qwen2.5-7B-Instruct)",
+                lambda: AutoTokenizer.from_pretrained(
+                    "Qwen/Qwen2.5-7B-Instruct", cache_dir=self.storage_dir, token=hf_token
+                ),
+            ))
+
+        last_err: Optional[Exception] = None
+        for label, loader in attempts:
+            try:
+                tok = loader()
+                if tok is not None:
+                    print(f"[+] Tokenizer loaded via {label}.", flush=True)
+                    return tok
+            except Exception as err:
+                last_err = err
+                print(f"[!] Tokenizer attempt failed ({label}): {err}", flush=True)
+
+        if last_err is not None:
+            print(f"[!] All tokenizer attempts failed. Last error: {last_err}", flush=True)
+        return None
+
     def _run_active_llm(self, prompt: str, max_tokens: int = 450, deterministic: bool = False) -> Optional[str]:
         """Thread-safely invokes the loaded local LLM if present."""
         with self._lock:
             model = self.active_model_instance
             tokenizer = self.active_tokenizer
+            loaded_name = self.loaded_gguf_file
+            device_label = self.device_name
 
         if model is None:
             return None
@@ -998,20 +1056,59 @@ class DualModelService:
                 temperature=0.0 if deterministic else 0.7,
                 stop=["<|eot_id|>", "<|end_of_text|>"]
             )
-            return output["choices"][0]["text"].strip()
+            result = output["choices"][0]["text"].strip()
+            print(f"[+] Local LLM ({loaded_name} via llama.cpp on {device_label}) generated {len(result)} chars.", flush=True)
+            return result
 
         if hasattr(model, "generate") and tokenizer is not None and torch is not None:
-            inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
+            try:
+                input_device = next(model.parameters()).device
+            except Exception:
+                input_device = getattr(model, "device", "cuda" if self.cuda_available else "cpu")
+
+            encoded = tokenizer(prompt, return_tensors="pt")
+            inputs = {k: v.to(input_device) for k, v in encoded.items() if hasattr(v, "to")}
+
+            # Safely resolve integer pad_token_id and list/int eos_token_id (including Llama-3 <|eot_id|>)
+            eos_ids: List[int] = []
+            raw_eos = getattr(tokenizer, "eos_token_id", None)
+            if isinstance(raw_eos, int):
+                eos_ids.append(raw_eos)
+            elif isinstance(raw_eos, (list, tuple)):
+                eos_ids.extend(int(x) for x in raw_eos if isinstance(x, int))
+
+            try:
+                eot_id = tokenizer.convert_tokens_to_ids("<|eot_id|>")
+                if isinstance(eot_id, int) and eot_id >= 0 and eot_id != getattr(tokenizer, "unk_token_id", -1):
+                    if eot_id not in eos_ids:
+                        eos_ids.append(eot_id)
+            except Exception:
+                pass
+
+            pad_id = getattr(tokenizer, "pad_token_id", None)
+            if not isinstance(pad_id, int):
+                pad_id = eos_ids[0] if eos_ids else 0
+
             gen_kwargs: Dict[str, Any] = {
                 "max_new_tokens": max_tokens,
                 "do_sample": not deterministic,
-                "pad_token_id": tokenizer.eos_token_id,
+                "pad_token_id": pad_id,
             }
+            if eos_ids:
+                gen_kwargs["eos_token_id"] = eos_ids if len(eos_ids) > 1 else eos_ids[0]
             if not deterministic:
                 gen_kwargs["temperature"] = 0.7
+                gen_kwargs["top_p"] = 0.9
+
             with torch.no_grad():
                 outputs = model.generate(**inputs, **gen_kwargs)
-            return tokenizer.decode(outputs[0][inputs.input_ids.shape[1]:], skip_special_tokens=True).strip()
+            prompt_len = inputs["input_ids"].shape[1]
+            result = tokenizer.decode(outputs[0][prompt_len:], skip_special_tokens=True).strip()
+            print(f"[+] Local LLM ({loaded_name} via Transformers on {input_device}) generated {len(result)} chars.", flush=True)
+            return result
+
+        if hasattr(model, "generate") and tokenizer is None:
+            print("[!] Local LLM is loaded, but active_tokenizer is None — cannot run inference.", flush=True)
 
         return None
 
@@ -1128,13 +1225,7 @@ Key Directives:
 
         try:
             system_content = f"{persona_header}\n\n{rag_context}\n\n{char_desc}"
-            prompt = (
-                f"<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n"
-                f"{system_content}<|eot_id|>\n"
-                f"<|start_header_id|>user<|end_header_id|>\n\n"
-                f"{user_message}<|eot_id|>\n"
-                f"<|start_header_id|>assistant<|end_header_id|>\n\n"
-            )
+            prompt = self._format_chat_prompt(system_content, user_message)
             text = self._run_active_llm(prompt, max_tokens=450, deterministic=False)
             if text:
                 return {
@@ -1146,6 +1237,37 @@ Key Directives:
             print(f"[!] Error in active local LLM inference: {e}", flush=True)
 
         return self._rule_reasoning_engine(user_message, character_context, rag_hits)
+
+    def _format_chat_prompt(self, system_content: str, user_message: str) -> str:
+        """Formats system + user messages using the loaded tokenizer's chat template when available."""
+        with self._lock:
+            tok = self.active_tokenizer
+            loaded_name = (self.loaded_gguf_file or "").lower()
+
+        messages = [
+            {"role": "system", "content": system_content},
+            {"role": "user", "content": user_message},
+        ]
+        if tok is not None and hasattr(tok, "apply_chat_template") and getattr(tok, "chat_template", None):
+            try:
+                return tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+            except Exception:
+                pass
+
+        if "qwen" in loaded_name or "pathfinder" in loaded_name:
+            return (
+                f"<|im_start|>system\n{system_content}<|im_end|>\n"
+                f"<|im_start|>user\n{user_message}<|im_end|>\n"
+                f"<|im_start|>assistant\n"
+            )
+
+        return (
+            f"<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n"
+            f"{system_content}<|eot_id|>\n"
+            f"<|start_header_id|>user<|end_header_id|>\n\n"
+            f"{user_message}<|eot_id|>\n"
+            f"<|start_header_id|>assistant<|end_header_id|>\n\n"
+        )
 
     def generate_tactical_advice(
         self,
@@ -1707,47 +1829,9 @@ Key Directives:
         """
         Infers user intent and extracts character specifications (class, ancestry,
         background, level, feats, weapon) for the Pathfinder Specialist engine.
+        Uses deterministic parsing first so general questions go straight to the loaded
+        local LLM in generate_chat_response() without being double-inferred or hijacked.
         """
-        try:
-            system_content = (
-                "You are the Conversational Co-Pilot for a Pathfinder 2e system. "
-                "Analyze the user's message and determine what they want. "
-                "If they want to build, create, stat out, or interpret a character, infer their parameters "
-                "and build a specialized prompt for the Pathfinder Specialist.\n"
-                "Respond with a JSON object:\n"
-                "{\n"
-                '  "intent": "build_character" | "tactical_advice" | "rules_query" | "general_chat",\n'
-                '  "is_character_build": true or false,\n'
-                '  "is_meta_capability_inquiry": true or false,\n'
-                '  "level": <integer 1-20>,\n'
-                '  "class": <inferred class name>,\n'
-                '  "ancestry": <inferred ancestry name>,\n'
-                '  "heritage": <inferred heritage name or null>,\n'
-                '  "background": <inferred background name>,\n'
-                '  "weapon": <inferred weapon or null>,\n'
-                '  "feats": [<list of feat names>],\n'
-                '  "hero_name": <inferred hero name or null>,\n'
-                '  "pathfinder_prompt": "<A rich prompt for the Pathfinder Specialist to build this character>"\n'
-                "}"
-            )
-            llama_prompt = (
-                f"<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\n"
-                f"{system_content}<|eot_id|>\n"
-                f"<|start_header_id|>user<|end_header_id|>\n\n"
-                f"{user_message}<|eot_id|>\n"
-                f"<|start_header_id|>assistant<|end_header_id|>\n\n"
-            )
-            text = self._run_active_llm(llama_prompt, max_tokens=300, deterministic=True)
-            if text:
-                json_match = re.search(r'\{[\s\S]*\}', text)
-                if json_match:
-                    parsed = json.loads(json_match.group(0))
-                    if isinstance(parsed, dict) and "is_character_build" in parsed:
-                        parsed["source"] = f"Local LLM Inference ({self.loaded_gguf_file})"
-                        return parsed
-        except Exception as e:
-            print(f"[*] Conversational LLM inference notice: {e}, using deterministic intent parser.")
-
         from backend.character_builder import parse_user_intent
         inferred = parse_user_intent(user_message)
         q = user_message.lower().strip()

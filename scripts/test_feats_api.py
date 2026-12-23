@@ -191,6 +191,29 @@ def run_tests():
                 no_gpu = client.post('/api/model/compute-mode', json={'mode': 'gpu'})
                 assert no_gpu.status_code == 400
 
+            # 14. Verify loaded local LLM is actually invoked by /api/chat (not bypassed by rules engine)
+            class _FakeLlama:
+                def create_completion(self, prompt, max_tokens=450, temperature=0.7, stop=None):
+                    return {"choices": [{"text": "Llama GPU response: flanking gives Off-Guard (-2 AC)."}]}
+
+            orig_model_inst = model_service.active_model_instance
+            orig_loaded_gguf = model_service.loaded_gguf_file
+            try:
+                model_service.active_model_instance = _FakeLlama()
+                model_service.loaded_gguf_file = "Llama-3.2-3B-Instruct-Q4_K_M.gguf"
+                llm_chat = client.post('/api/chat', json={
+                    'message': 'How does flanking help my melee attacks?',
+                    'use_rag': False,
+                    'character_context': None
+                })
+                assert llm_chat.status_code == 200, llm_chat.text
+                llm_data = llm_chat.json()
+                assert 'Llama GPU response' in llm_data['reply'], llm_data
+                assert 'Local LLM' in llm_data['model_source'], llm_data
+            finally:
+                model_service.active_model_instance = orig_model_inst
+                model_service.loaded_gguf_file = orig_loaded_gguf
+
             print("[+] All API & security assertions PASSED!")
         finally:
             feat_excel_service.CUSTOM_FEATS_FILE = orig_custom_file
