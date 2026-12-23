@@ -79,11 +79,21 @@ def run_tests():
             demoralize_action = next(a for a in t_res.json()['executable_actions'] if a['id'] == 'roll-demoralize')
             assert demoralize_action['bonus'] == 19, f"Expected Intimidation +19 (3 + 10 + 6), got {demoralize_action}"
 
-            # 7. Path traversal protection
+            # 7. Security headers & path traversal protection
+            assert health.headers.get('x-content-type-options') == 'nosniff'
+            assert health.headers.get('x-frame-options') == 'DENY'
+            assert health.headers.get('referrer-policy') == 'no-referrer'
+
             trav = client.get('/../../requirements.txt')
             assert trav.status_code in (400, 403, 404) or 'fastapi' not in trav.text.lower()
 
-            # 8. Chat RAG & dict-safe character_context
+            # 8. Model load repo_id / gguf_filename validation
+            bad_repo = client.post('/api/model/load', json={'repo_id': 'https://evil.example/foo/bar', 'gguf_filename': 'model.gguf'})
+            assert bad_repo.status_code == 400
+            bad_file = client.post('/api/model/load', json={'repo_id': 'owner/repo', 'gguf_filename': '../secret.gguf'})
+            assert bad_file.status_code == 400
+
+            # 9. Chat RAG & dict-safe character_context
             chat_res = client.post('/api/chat', json={
                 'message': 'How does Shield Block work?',
                 'use_rag': True,

@@ -205,36 +205,50 @@ def generate_feat_template_excel(output_path: str = TEMPLATE_PATH) -> str:
     wb.save(output_path)
     return output_path
 
+MAX_EXCEL_ROWS = 5000
+
+
 def parse_feat_excel(file_path_or_bytes) -> Tuple[List[Dict[str, Any]], List[str]]:
     """
-    Parses an Excel spreadsheet (.xlsx), validates each row against the PF2e feat schema,
+    Parses an Excel spreadsheet (.xlsx) in streaming read-only mode (protecting against
+    decompression / row-count bombs), validates each row against the PF2e feat schema,
     and returns (valid_feats, error_warnings).
     """
     import io
     if isinstance(file_path_or_bytes, bytes):
-        wb = openpyxl.load_workbook(io.BytesIO(file_path_or_bytes), data_only=True)
+        wb = openpyxl.load_workbook(io.BytesIO(file_path_or_bytes), data_only=True, read_only=True)
     elif hasattr(file_path_or_bytes, "read"):
-        wb = openpyxl.load_workbook(io.BytesIO(file_path_or_bytes.read()), data_only=True)
+        wb = openpyxl.load_workbook(io.BytesIO(file_path_or_bytes.read()), data_only=True, read_only=True)
     else:
-        wb = openpyxl.load_workbook(file_path_or_bytes, data_only=True)
+        wb = openpyxl.load_workbook(file_path_or_bytes, data_only=True, read_only=True)
 
-    # Pick the template sheet or active sheet
-    sheet = None
-    for name in ["Feats Template", "Feats", "Sheet1"]:
-        if name in wb.sheetnames:
-            sheet = wb[name]
-            break
-    if not sheet:
-        sheet = wb.active
+    try:
+        # Pick the template sheet or active sheet
+        sheet = None
+        for name in ["Feats Template", "Feats", "Sheet1"]:
+            if name in wb.sheetnames:
+                sheet = wb[name]
+                break
+        if not sheet:
+            sheet = wb.active
 
-    rows = list(sheet.iter_rows(values_only=True))
+        rows = []
+        truncated = False
+        for idx, r in enumerate(sheet.iter_rows(values_only=True)):
+            if idx > MAX_EXCEL_ROWS:
+                truncated = True
+                break
+            rows.append(r)
+    finally:
+        wb.close()
+
     if not rows:
         return [], ["Excel worksheet is completely empty."]
 
     # Map headers to standardized keys
     header_row = rows[0]
     col_mapping = {}
-    
+
     header_lookup = {
         "feat name": "name", "name": "name", "feat": "name", "title": "name",
         "type": "type", "feat type": "type", "category": "type",
@@ -259,6 +273,8 @@ def parse_feat_excel(file_path_or_bytes) -> Tuple[List[Dict[str, Any]], List[str
 
     valid_feats = []
     warnings = []
+    if truncated:
+        warnings.append(f"Spreadsheet exceeded {MAX_EXCEL_ROWS} rows; remaining rows were skipped for safety.")
 
     for r_idx, row in enumerate(rows[1:], start=2):
         # Skip completely empty rows

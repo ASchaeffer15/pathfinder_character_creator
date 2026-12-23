@@ -5,9 +5,10 @@ text-file knowledge ingestion (RAG), custom Excel feats, and serves the React UI
 """
 
 import os
+import re
 from pathlib import Path
 from typing import Dict, Any, Optional, List
-from fastapi import FastAPI, HTTPException, UploadFile, File
+from fastapi import FastAPI, HTTPException, Request, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse
@@ -17,6 +18,9 @@ from backend.model_service import model_service
 from backend.knowledge_service import knowledge_service
 
 MAX_EXCEL_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
+_REPO_ID_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+_GGUF_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+\.gguf$")
+_LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 
 app = FastAPI(
     title="Pathfinder 2e AI Character Forge & Studio",
@@ -40,6 +44,15 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    return response
 
 
 # Request Models
@@ -109,8 +122,15 @@ def get_model_storage_config():
 
 
 @app.post("/api/model/storage-config")
-def set_model_storage_config(req: StorageConfigRequest):
-    """Updates and persists the model storage directory."""
+def set_model_storage_config(req: StorageConfigRequest, request: Request):
+    """Updates and persists the model storage directory (localhost-only unless ALLOW_REMOTE_STORAGE_CONFIG=true)."""
+    client_host = request.client.host if request.client else ""
+    allow_remote = os.getenv("ALLOW_REMOTE_STORAGE_CONFIG", "").lower() == "true"
+    if not allow_remote and client_host not in _LOCAL_HOSTS:
+        raise HTTPException(
+            status_code=403,
+            detail="Changing model storage path is restricted to local requests. Set ALLOW_REMOTE_STORAGE_CONFIG=true to allow remote changes."
+        )
     try:
         updated_info = model_service.set_storage_dir(req.storage_dir)
         return {
@@ -125,7 +145,12 @@ def set_model_storage_config(req: StorageConfigRequest):
 
 @app.post("/api/model/load")
 def load_model(req: ModelLoadRequest):
-    """Loads optional local GGUF model in the background."""
+    """Loads optional local GGUF model in the background after validating repo and filename."""
+    if not _REPO_ID_RE.match(req.repo_id or ""):
+        raise HTTPException(status_code=400, detail="Invalid Hugging Face repository ID format (expected 'owner/repo').")
+    if not _GGUF_NAME_RE.match(req.gguf_filename or "") or ".." in req.gguf_filename:
+        raise HTTPException(status_code=400, detail="Invalid GGUF filename (must be a plain .gguf basename without path separators).")
+
     success = model_service.load_model_async(
         repo_id=req.repo_id,
         gguf_filename=req.gguf_filename

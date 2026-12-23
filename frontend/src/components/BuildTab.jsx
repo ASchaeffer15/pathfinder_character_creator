@@ -803,7 +803,6 @@ export default function BuildTab({ character, onUpdateCharacter }) {
       ======================================================== */}
       {Array.from({ length: 19 }, (_, i) => i + 2).map((lvl) => {
         const isUnlocked = lvl <= character.level;
-        const isFocused = activeLevelView === lvl;
 
         // Feat lists for this level
         const classFeatsForLvl = classFeatsDb[character.class.toLowerCase()]?.[lvl] || [];
