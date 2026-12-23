@@ -1,17 +1,17 @@
 # Graph Report - pathfinder_character_creator  (2026-12-23)
 
 ## Corpus Check
-- 53 files · ~69,204 words
+- 53 files · ~69,363 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 11 file(s) not represented in the graph (top: (none) 7, .bat 3, .iss 1)
 
 ## Summary
-- 485 nodes · 885 edges · 22 communities (17 shown, 5 thin omitted)
+- 506 nodes · 909 edges · 23 communities (15 shown, 8 thin omitted)
 - Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 14 edges (avg confidence: 0.89)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `07f92bcb`
+- Built from commit: `2116c543`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -28,11 +28,12 @@
 - sync_pfsrd2.py
 - Setup_Prerequisites.cs
 - os
-- test_feats_api.py
+- feat_excel_service.py
+- KnowledgeService
 - api.py
 - pathfinder-ai
-- get
-- AGENTS.md — AI Assistant & Developer Guide
+- api.py
+- upload_feats_excel
 - 🚀 How to Use
 - clear_all_custom_feats
 - React + Vite
@@ -46,9 +47,9 @@
 4. `react` - 19 edges
 5. `DualModelService` - 18 edges
 6. `sync_pfsrd2()` - 17 edges
-7. `lucide-react` - 16 edges
-8. `LauncherApp` - 15 edges
-9. `parse_user_intent()` - 14 edges
+7. `with` - 16 edges
+8. `lucide-react` - 16 edges
+9. `LauncherApp` - 15 edges
 10. `load_custom_feats()` - 14 edges
 
 ## Surprising Connections (you probably didn't know these)
@@ -56,25 +57,25 @@
   AGENTS.md → backend/knowledge_service.py
 - `2. Architecture Map (Core Hubs)` --references--> `DualModelService`  [INFERRED]
   AGENTS.md → backend/model_service.py
+- `3. Critical Project Invariants` --references--> `serve_frontend()`  [INFERRED]
+  AGENTS.md → backend/api.py
 - `2. Architecture Map (Core Hubs)` --references--> `build_character()`  [INFERRED]
   AGENTS.md → backend/character_builder.py
 - `2. Architecture Map (Core Hubs)` --references--> `parse_user_intent()`  [INFERRED]
   AGENTS.md → backend/character_builder.py
-- `3. Critical Project Invariants` --references--> `serve_frontend()`  [INFERRED]
-  AGENTS.md → backend/api.py
 
 ## Import Cycles
 - None detected.
 
-## Communities (22 total, 5 thin omitted)
+## Communities (23 total, 8 thin omitted)
 
 ### Community 0 - "App.jsx"
 Cohesion: 0.07
 Nodes (37): App(), getInitialTab(), initialCharacter, VALID_TABS, AIChatDrawer(), FormattedMessage(), generateClientCharacter(), renderInlineMarkdown() (+29 more)
 
 ### Community 1 - "feat_excel_service.py"
-Cohesion: 0.12
-Nodes (8): delete_feat(), upload_feats_excel(), get_vault_feat_meta(), refresh_aon_feats(), delete_custom_feat(), load_custom_feats(), parse_feat_excel(), save_custom_feats()
+Cohesion: 0.20
+Nodes (6): delete_feat(), get_vault_feat_meta(), refresh_aon_feats(), delete_custom_feat(), load_custom_feats(), save_custom_feats()
 
 ### Community 3 - "DualModelService"
 Cohesion: 0.10
@@ -86,43 +87,35 @@ Nodes (36): 1. Application License, 1. 🛡️ Authentic Pathbuilder 2e Interfac
 
 ### Community 5 - "character_builder.py"
 Cohesion: 0.11
-Nodes (17): 2. Architecture Map (Core Hubs), build_character(), calculate_ability_modifier(), calculate_continuous_attribute_scores(), get_armor_details(), get_class_proficiencies(), get_equipment_and_wealth(), get_level_scaled_skills_prof() (+9 more)
+Nodes (19): 1. Codebase Knowledge Graph (`graphify-out/`), 2. Architecture Map (Core Hubs), 4. Verification Commands, AGENTS.md — AI Assistant & Developer Guide, build_character(), calculate_ability_modifier(), calculate_continuous_attribute_scores(), get_armor_details() (+11 more)
 
 ### Community 6 - "package.json"
 Cohesion: 0.09
 Nodes (25): dependencies, lucide-react@^1.48.0, react@^19.2.8, react-dom@^19.2.8, devDependencies, oxlint@^1.81.0, @types/react@^19.2.18, @types/react-dom@^19.2.7 (+17 more)
 
 ### Community 7 - "steps"
-Cohesion: 0.08
-Nodes (24): runs-on, steps, jobs, build-windows-release, name, on, push, workflow_dispatch (+16 more)
+Cohesion: 0.06
+Nodes (37): runs-on, steps, jobs, build-windows-release, publish-docker-image, name, on, push (+29 more)
 
 ### Community 9 - "sync_pfsrd2.py"
-Cohesion: 0.14
+Cohesion: 0.13
 Nodes (19): clean_aon_text(), compile_aon(), parse_action_cost(), compile_srd(), _append_prechunked_doc(), _build_condition_chunks(), _build_defense_gear_chunks(), _build_skill_chunks() (+11 more)
 
 ### Community 11 - "os"
-Cohesion: 0.08
-Nodes (8): _fallback_split_text(), KnowledgeService, main(), verify_security(), create_icon(), fine_tune_lora(), ingest_text_file(), main()
-
-### Community 12 - "test_feats_api.py"
-Cohesion: 0.25
-Nodes (3): download_feat_template(), generate_feat_template_excel(), run_tests()
+Cohesion: 0.10
+Nodes (8): main(), verify_security(), create_icon(), run_tests(), fine_tune_lora(), ingest_text_file(), main(), verify_requirements_file()
 
 ### Community 14 - "api.py"
 Cohesion: 0.11
 Nodes (13): advise_tactics(), BuildCharacterRequest, chat_with_ai(), ChatRequest, generate_character_endpoint(), ingest_knowledge(), IngestRequest, load_model() (+5 more)
 
 ### Community 15 - "pathfinder-ai"
-Cohesion: 0.18
-Nodes (10): context, dockerfile, build, container_name, environment, ports, restart, volumes (+2 more)
+Cohesion: 0.11
+Nodes (18): INSTALL_AI, args, context, dockerfile, interval, retries, start_period, test (+10 more)
 
-### Community 16 - "get"
-Cohesion: 0.18
-Nodes (6): get_model_status(), get_model_storage_config(), health_check(), list_custom_feats(), list_knowledge_documents(), missing_frontend_notice()
-
-### Community 18 - "AGENTS.md — AI Assistant & Developer Guide"
-Cohesion: 0.33
-Nodes (5): 1. Codebase Knowledge Graph (`graphify-out/`), 3. Critical Project Invariants, 4. Verification Commands, AGENTS.md — AI Assistant & Developer Guide, serve_frontend()
+### Community 16 - "api.py"
+Cohesion: 0.11
+Nodes (9): 3. Critical Project Invariants, download_feat_template(), get_model_status(), get_model_storage_config(), health_check(), list_custom_feats(), list_knowledge_documents(), missing_frontend_notice() (+1 more)
 
 ### Community 19 - "🚀 How to Use"
 Cohesion: 0.33
@@ -137,22 +130,22 @@ Cohesion: 0.33
 Nodes (3): add_security_headers(), set_model_storage_config(), StorageConfigRequest
 
 ## Knowledge Gaps
-- **5 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **8 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `DualModelService` connect `DualModelService` to `character_builder.py`?**
-  _High betweenness centrality (0.045) - this node is a cross-community bridge._
+  _High betweenness centrality (0.041) - this node is a cross-community bridge._
 - **Should `App.jsx` be split into smaller, more focused modules?**
   _Cohesion score 0.0673076923076923 - nodes in this community are weakly interconnected._
-- **Why does `build_character()` connect `character_builder.py` to `feat_excel_service.py`, `DualModelService`, `api.py`?**
-  _High betweenness centrality (0.025) - this node is a cross-community bridge._
-- **Should `feat_excel_service.py` be split into smaller, more focused modules?**
-  _Cohesion score 0.12121212121212122 - nodes in this community are weakly interconnected._
-- **Why does `KnowledgeService` connect `os` to `character_builder.py`?**
-  _High betweenness centrality (0.024) - this node is a cross-community bridge._
+- **Why does `build_character()` connect `character_builder.py` to `feat_excel_service.py`, `DualModelService`, `api.py`, `api.py`?**
+  _High betweenness centrality (0.023) - this node is a cross-community bridge._
 - **Should `SetupForm` be split into smaller, more focused modules?**
   _Cohesion score 0.12280701754385964 - nodes in this community are weakly interconnected._
+- **Why does `KnowledgeService` connect `KnowledgeService` to `character_builder.py`, `os`?**
+  _High betweenness centrality (0.022) - this node is a cross-community bridge._
 - **Should `DualModelService` be split into smaller, more focused modules?**
   _Cohesion score 0.09759759759759759 - nodes in this community are weakly interconnected._
+- **Should `⚔️ Pathfinder 2e Character Forge & AI Studio` be split into smaller, more focused modules?**
+  _Cohesion score 0.05405405405405406 - nodes in this community are weakly interconnected._

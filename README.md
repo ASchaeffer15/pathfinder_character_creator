@@ -215,14 +215,28 @@ Open your web browser and navigate to:
 
 ### Option B: Run with Docker
 
-1. **Build and launch using Docker Compose**:
+1. **Build and launch using Docker Compose** *(lightweight Standard Mode, builds in ~1 minute)*:
    ```bash
    docker compose up --build
    ```
    *(Or double-click `run_docker.bat` on Windows)*
 
+   * **Need a different host port?**
+     ```bash
+     PORT=8080 docker compose up --build
+     ```
+   * **Want optional local PyTorch/Transformers AI inside Docker?**
+     ```bash
+     INSTALL_AI=true docker compose up --build
+     ```
+
 2. **Open your browser**:
-   Navigate to **[http://localhost:8000](http://localhost:8000)**.
+   Navigate to **[http://localhost:8000](http://localhost:8000)** (or your chosen `PORT`).
+
+3. **Zero-clone 1-command Docker run** *(once a release is published to GitHub Container Registry via `installer/github-release-workflow.yml`)*:
+   ```bash
+   docker run -p 8000:8000 ghcr.io/aschaeffer15/pathfinder_character_creator:latest
+   ```
 
 ---
 
