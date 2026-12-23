@@ -260,27 +260,33 @@ Open your web browser and navigate to:
 > [!CAUTION]
 > **Never commit your `hf_...` token to Git or paste it into public issues/screenshots.** Treat it like a password.
 
-### Step 3: Connect Your Token Locally
-First install the optional AI dependencies (`pip install -r requirements-ai.txt`), then authenticate using **either** method:
+### Step 3: Connect Your Token (Works in Web UI, Docker, & Native Installs)
+First make sure optional AI dependencies are installed (`pip install -r requirements-ai.txt` or `INSTALL_AI=true docker compose up --build`), then connect your token using **any** of these methods:
 
-* **Option 1 — Interactive CLI login (Recommended, saves token locally):**
+* **Option 1 — In the Web UI (Easiest — works in Docker, Windows, macOS, and Linux):**
+  1. Open **`http://localhost:8000`** → **`[AI Studio & Knowledge]`** tab.
+  2. Under **Hugging Face Access Token (Optional)**, paste your `hf_...` Read token and click **Save & Verify Token**.
+  3. The token is stored locally in `data/hf_token.json` (mounted at `/app/data` in Docker so it persists across restarts, gitignored, and never sent back to the browser).
+
+* **Option 2 — Docker Compose `.env` or `docker run -e`:**
+  - Create a local `.env` file in the project root (already gitignored):
+    ```env
+    HF_TOKEN=hf_your_token_here
+    ```
+    Then launch with `INSTALL_AI=true docker compose up --build` (Docker Compose passes `HF_TOKEN` into the container automatically).
+  - Or with standalone `docker run`:
+    ```bash
+    docker run -p 8000:8000 -e HF_TOKEN=hf_your_token_here ghcr.io/aschaeffer15/pathfinder_character_creator:latest
+    ```
+
+* **Option 3 — Local CLI / Shell Environment Variable (Native Python):**
   ```bash
   hf auth login
   # (Or on older huggingface-hub versions: huggingface-cli login)
   ```
-  Paste your `hf_...` token when prompted and press Enter.
-
-* **Option 2 — Environment variable (per terminal session):**
-  - **Windows PowerShell:**
-    ```powershell
-    $env:HF_TOKEN = "hf_your_token_here"
-    python run_app.py
-    ```
-  - **macOS / Linux:**
-    ```bash
-    export HF_TOKEN="hf_your_token_here"
-    python run_app.py
-    ```
+  Or pass per-session:
+  - **Windows PowerShell:** `$env:HF_TOKEN = "hf_your_token_here"; python run_app.py`
+  - **macOS / Linux:** `export HF_TOKEN="hf_your_token_here" && python run_app.py`
 
 ### Step 4: (Optional) Request Access to Gated Models
 The default quantized GGUF repositories (`bartowski/Llama-3.2-3B-Instruct-GGUF` and `mradermacher/PathfinderAI-GGUF`) are public and work right away. If you ever choose to load an official gated repository (such as `meta-llama/Llama-3.2-3B-Instruct`):

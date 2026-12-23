@@ -137,6 +137,7 @@ class DualModelService:
         # Persist storage configuration in data/ (not inside source code directory)
         os.makedirs(DATA_DIR, exist_ok=True)
         self.config_path = os.path.join(DATA_DIR, "storage_config.json")
+        self.hf_token_path = os.path.join(DATA_DIR, "hf_token.json")
         legacy_config_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "storage_config.json"))
         default_storage_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "models"))
         self.storage_dir = default_storage_dir
@@ -154,6 +155,12 @@ class DualModelService:
 
         self._apply_storage_dir(self.storage_dir)
 
+        # Hugging Face Access Token (env HF_TOKEN takes precedence, else persisted data/hf_token.json)
+        self._hf_token: Optional[str] = None
+        self._hf_username: Optional[str] = None
+        self._hf_token_source: Optional[str] = None
+        self._load_hf_token()
+
         # Engine state
         self.mode = "dual_paired"
         self.status = "ready_gpu" if self.cuda_available else "ready_cpu"
@@ -169,6 +176,111 @@ class DualModelService:
         self.loaded_repo_id = None
         self.loaded_gguf_file = None
         self.verification_info = None
+
+    def _load_hf_token(self) -> None:
+        """Loads Hugging Face token from environment (Docker/host) or data/hf_token.json."""
+        env_token = (os.environ.get("HF_TOKEN") or "").strip()
+        if env_token:
+            self._hf_token = env_token
+            self._hf_token_source = "env"
+            return
+
+        if os.path.exists(self.hf_token_path):
+            try:
+                with open(self.hf_token_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                saved = (data.get("token") or "").strip()
+                if saved:
+                    self._hf_token = saved
+                    self._hf_username = data.get("username")
+                    self._hf_token_source = "ui"
+                    os.environ["HF_TOKEN"] = saved
+            except Exception as e:
+                print(f"[!] Warning reading hf_token.json: {e}", flush=True)
+
+    def get_hf_token(self) -> Optional[str]:
+        with self._lock:
+            return self._hf_token or (os.environ.get("HF_TOKEN") or "").strip() or None
+
+    def get_hf_token_status(self) -> Dict[str, Any]:
+        """Returns non-sensitive Hugging Face token status (NEVER returns the raw token)."""
+        with self._lock:
+            tok = self._hf_token or (os.environ.get("HF_TOKEN") or "").strip() or None
+            masked = f"hf_••••{tok[-4:]}" if (tok and len(tok) >= 8) else ("hf_••••" if tok else None)
+            return {
+                "hf_token_configured": bool(tok),
+                "hf_token_masked": masked,
+                "hf_username": self._hf_username,
+                "hf_token_source": self._hf_token_source or ("env" if tok else None),
+            }
+
+    def set_hf_token(self, token: str, verify: bool = True) -> Dict[str, Any]:
+        """Validates, optionally verifies via Hugging Face API, and persists the access token in data/hf_token.json."""
+        cleaned = (token or "").strip()
+        if not cleaned or not cleaned.startswith("hf_") or len(cleaned) < 10 or any(c.isspace() for c in cleaned):
+            raise ValueError("Invalid token format. Hugging Face tokens start with 'hf_' and contain no spaces.")
+
+        username: Optional[str] = None
+        verified = False
+        verify_note = "Saved locally."
+
+        if verify:
+            import urllib.request
+            import urllib.error
+            req = urllib.request.Request(
+                "https://huggingface.co/api/whoami-v2",
+                headers={
+                    "Authorization": f"Bearer {cleaned}",
+                    "User-Agent": "Pathfinder2e-Character-Forge/1.0",
+                },
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    who = json.loads(resp.read().decode("utf-8"))
+                    username = who.get("name") or who.get("fullname")
+                    verified = True
+                    verify_note = f"Verified as @{username}" if username else "Token verified with Hugging Face."
+            except urllib.error.HTTPError as http_err:
+                if http_err.code in (401, 403):
+                    raise ValueError("Hugging Face rejected this token (401 Unauthorized). Check that you copied the full Read token.")
+                verify_note = f"Saved (could not verify online: HTTP {http_err.code})."
+            except Exception:
+                verify_note = "Saved locally (offline — could not reach huggingface.co to verify)."
+
+        with self._lock:
+            os.makedirs(os.path.dirname(self.hf_token_path), exist_ok=True)
+            with open(self.hf_token_path, "w", encoding="utf-8") as f:
+                json.dump({"token": cleaned, "username": username}, f, indent=2)
+            try:
+                os.chmod(self.hf_token_path, 0o600)
+            except Exception:
+                pass
+            self._hf_token = cleaned
+            self._hf_username = username
+            self._hf_token_source = "ui"
+            os.environ["HF_TOKEN"] = cleaned
+
+        status = self.get_hf_token_status()
+        return {
+            "success": True,
+            "verified": verified,
+            "message": verify_note,
+            **status,
+        }
+
+    def clear_hf_token(self) -> Dict[str, Any]:
+        """Removes any persisted UI token and clears HF_TOKEN from the active process."""
+        with self._lock:
+            self._hf_token = None
+            self._hf_username = None
+            self._hf_token_source = None
+            os.environ.pop("HF_TOKEN", None)
+            if os.path.exists(self.hf_token_path):
+                try:
+                    os.remove(self.hf_token_path)
+                except Exception:
+                    pass
+        return {"success": True, "message": "Hugging Face token disconnected.", **self.get_hf_token_status()}
 
     def _apply_storage_dir(self, path: str):
         """Points ALL HuggingFace cache directories (hub + xet) to the configured storage location."""
@@ -220,6 +332,7 @@ class DualModelService:
 
         with self._lock:
             is_loaded = self.active_model_instance is not None
+            hf_status = self.get_hf_token_status()
             return {
                 "conversational_model": self.conversational_repo,
                 "conversational_gguf": self.conversational_gguf,
@@ -243,6 +356,7 @@ class DualModelService:
                 "torch_version": torch.__version__ if torch is not None else "Not installed (Standard Mode)",
                 "ai_packages_installed": self.torch_installed,
                 "verification_info": self.verification_info,
+                **hf_status,
             }
 
     def verify_download(self, repo_id: str, filename: str) -> Dict[str, Any]:
@@ -284,7 +398,7 @@ class DualModelService:
                 })
                 return info
 
-            api = HfApi()
+            api = HfApi(token=self.get_hf_token())
             repo_info = api.repo_info(repo_id=repo_id, files_metadata=True)
             target_sibling = next((s for s in (repo_info.siblings or []) if s.rfilename == filename), None)
 
@@ -347,10 +461,12 @@ class DualModelService:
                         self.status_message = "Optional AI packages not installed. Run: pip install -r requirements-ai.txt"
                     return
 
+                hf_token = self.get_hf_token()
                 model_path = hf_hub_download(
                     repo_id=repo_id,
                     filename=gguf_filename,
-                    cache_dir=self.storage_dir
+                    cache_dir=self.storage_dir,
+                    token=hf_token
                 )
                 print(f"[+] Verified model file path: {model_path}", flush=True)
 
@@ -409,6 +525,7 @@ class DualModelService:
                     repo_id,
                     gguf_file=gguf_filename,
                     cache_dir=self.storage_dir,
+                    token=hf_token,
                     device_map="auto" if self.cuda_available else "cpu",
                     torch_dtype=torch.float16 if self.cuda_available else "auto",
                     low_cpu_mem_usage=True
@@ -418,7 +535,8 @@ class DualModelService:
                     tok = AutoTokenizer.from_pretrained(
                         repo_id,
                         gguf_file=gguf_filename,
-                        cache_dir=self.storage_dir
+                        cache_dir=self.storage_dir,
+                        token=hf_token
                     )
                 except Exception:
                     tok = None

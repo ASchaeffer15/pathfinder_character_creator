@@ -6,6 +6,7 @@ sys.stdout.reconfigure(encoding='utf-8')
 from fastapi.testclient import TestClient
 from backend import feat_excel_service
 from backend.knowledge_service import knowledge_service
+from backend.model_service import model_service
 from backend.api import app
 
 
@@ -16,12 +17,22 @@ def run_tests():
     orig_knowledge_file = knowledge_service.store_file
     orig_docs = list(knowledge_service.documents)
     orig_chunks = list(knowledge_service.chunks)
+    orig_hf_token_path = model_service.hf_token_path
+    orig_hf_token = model_service._hf_token
+    orig_hf_username = model_service._hf_username
+    orig_hf_source = model_service._hf_token_source
+    orig_hf_env = os.environ.get("HF_TOKEN")
 
     with tempfile.TemporaryDirectory() as tmpdir:
         try:
             feat_excel_service.CUSTOM_FEATS_FILE = os.path.join(tmpdir, "custom_feats.json")
             feat_excel_service.TEMPLATE_PATH = os.path.join(tmpdir, "Pathfinder_2e_Feats_Template.xlsx")
             knowledge_service.store_file = os.path.join(tmpdir, "knowledge_vectors.json")
+            model_service.hf_token_path = os.path.join(tmpdir, "hf_token.json")
+            model_service._hf_token = None
+            model_service._hf_username = None
+            model_service._hf_token_source = None
+            os.environ.pop("HF_TOKEN", None)
             feat_excel_service.generate_feat_template_excel(feat_excel_service.TEMPLATE_PATH)
 
             client = TestClient(app)
@@ -128,6 +139,34 @@ def run_tests():
             assert 'Kitsune Tinker' in on_screen_data['reply'] and 'Inventor' in on_screen_data['reply'], on_screen_data['reply']
             assert on_screen_data.get('suggested_action') is None, on_screen_data
 
+            # 12. Hugging Face Access Token endpoints (validation, masked status, never leaks raw token, disconnect)
+            bad_tok = client.post('/api/model/hf-token', json={'token': 'not_a_hf_token', 'verify': False})
+            assert bad_tok.status_code == 400, bad_tok.text
+
+            secret_tok = 'hf_testtoken12345678'
+            save_tok = client.post('/api/model/hf-token', json={'token': secret_tok, 'verify': False})
+            assert save_tok.status_code == 200, save_tok.text
+            save_data = save_tok.json()
+            assert save_data['hf_token_configured'] is True
+            assert save_data['hf_token_masked'] == 'hf_••••5678'
+            assert secret_tok not in save_tok.text
+
+            get_tok = client.get('/api/model/hf-token')
+            assert get_tok.status_code == 200
+            assert get_tok.json()['hf_token_configured'] is True
+            assert secret_tok not in get_tok.text
+
+            status_after = client.get('/api/model/status')
+            assert status_after.status_code == 200
+            assert status_after.json()['hf_token_configured'] is True
+            assert status_after.json()['hf_token_masked'] == 'hf_••••5678'
+            assert secret_tok not in status_after.text
+
+            del_tok = client.delete('/api/model/hf-token')
+            assert del_tok.status_code == 200
+            assert del_tok.json()['hf_token_configured'] is False
+            assert not os.path.exists(model_service.hf_token_path)
+
             print("[+] All API & security assertions PASSED!")
         finally:
             feat_excel_service.CUSTOM_FEATS_FILE = orig_custom_file
@@ -135,6 +174,14 @@ def run_tests():
             knowledge_service.store_file = orig_knowledge_file
             knowledge_service.documents = orig_docs
             knowledge_service.chunks = orig_chunks
+            model_service.hf_token_path = orig_hf_token_path
+            model_service._hf_token = orig_hf_token
+            model_service._hf_username = orig_hf_username
+            model_service._hf_token_source = orig_hf_source
+            if orig_hf_env is None:
+                os.environ.pop("HF_TOKEN", None)
+            else:
+                os.environ["HF_TOKEN"] = orig_hf_env
 
 
 if __name__ == "__main__":

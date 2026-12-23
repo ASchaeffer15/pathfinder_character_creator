@@ -103,6 +103,11 @@ class StorageConfigRequest(BaseModel):
     storage_dir: str
 
 
+class HFTokenRequest(BaseModel):
+    token: str
+    verify: bool = True
+
+
 # API Endpoints
 @app.get("/api/health")
 def health_check():
@@ -165,6 +170,37 @@ def load_model(req: ModelLoadRequest):
 def unload_model():
     """Offloads the active model from memory and resumes Zero-Latency Rules Engine mode."""
     return model_service.unload_model()
+
+
+@app.get("/api/model/hf-token")
+def get_hf_token_status():
+    """Returns non-sensitive Hugging Face authentication status (never exposes the raw token)."""
+    return model_service.get_hf_token_status()
+
+
+@app.post("/api/model/hf-token")
+def save_hf_token(req: HFTokenRequest):
+    """Validates, optionally verifies, and saves a Hugging Face Read Access Token for local/Docker model downloads."""
+    try:
+        result = model_service.set_hf_token(req.token, verify=req.verify)
+        return {
+            **result,
+            "system_status": model_service.get_system_status(),
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to save token: {e}")
+
+
+@app.delete("/api/model/hf-token")
+def delete_hf_token():
+    """Clears the stored Hugging Face Access Token."""
+    result = model_service.clear_hf_token()
+    return {
+        **result,
+        "system_status": model_service.get_system_status(),
+    }
 
 
 @app.post("/api/chat")

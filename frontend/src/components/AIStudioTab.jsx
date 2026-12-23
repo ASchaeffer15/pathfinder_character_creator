@@ -3,7 +3,7 @@ import {
   Cpu, Upload, Sparkles, CheckCircle2, 
   AlertTriangle, Play, Database, Search, RefreshCw, Trash2, Code2,
   FileSpreadsheet, Download, Plus, Check, Layers, HelpCircle, BookOpen,
-  FolderOpen, ShieldCheck, Save
+  FolderOpen, ShieldCheck, Save, KeyRound, ExternalLink
 } from 'lucide-react';
 
 export default function AIStudioTab({ character, onUpdateCharacter }) {
@@ -18,6 +18,11 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
   const [storageDir, setStorageDir] = useState('');
   const [savingStorage, setSavingStorage] = useState(false);
   const [storageSaveMsg, setStorageSaveMsg] = useState(null);
+
+  // Hugging Face Access Token Configuration (works natively & inside Docker)
+  const [hfTokenInput, setHfTokenInput] = useState('');
+  const [savingHfToken, setSavingHfToken] = useState(false);
+  const [hfTokenMsg, setHfTokenMsg] = useState(null);
 
   // Custom Feats Excel States
   const [customFeats, setCustomFeats] = useState([]);
@@ -266,6 +271,49 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
       setStorageSaveMsg({ type: 'error', text: err.message });
     } finally {
       setSavingStorage(false);
+    }
+  };
+
+  const handleSaveHfToken = async () => {
+    const token = hfTokenInput.trim();
+    if (!token) return;
+    setSavingHfToken(true);
+    setHfTokenMsg(null);
+    try {
+      const res = await fetch('/api/model/hf-token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token, verify: true })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setHfTokenInput('');
+        if (data.system_status) setModelStatus(data.system_status);
+        setHfTokenMsg({ type: 'success', text: data.message || 'Hugging Face token saved!' });
+      } else {
+        setHfTokenMsg({ type: 'error', text: data.detail || 'Failed to save Hugging Face token.' });
+      }
+    } catch (err) {
+      setHfTokenMsg({ type: 'error', text: err.message });
+    } finally {
+      setSavingHfToken(false);
+    }
+  };
+
+  const handleClearHfToken = async () => {
+    setSavingHfToken(true);
+    setHfTokenMsg(null);
+    try {
+      const res = await fetch('/api/model/hf-token', { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok) {
+        if (data.system_status) setModelStatus(data.system_status);
+        setHfTokenMsg({ type: 'success', text: 'Hugging Face token disconnected.' });
+      }
+    } catch (err) {
+      setHfTokenMsg({ type: 'error', text: err.message });
+    } finally {
+      setSavingHfToken(false);
     }
   };
 
@@ -1024,6 +1072,126 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
               }}>
                 {storageSaveMsg.type === 'success' ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
                 <span>{storageSaveMsg.text}</span>
+              </div>
+            )}
+          </div>
+
+          {/* Hugging Face Access Token Panel (works natively and inside Docker) */}
+          <div style={{
+            background: 'var(--bg-primary)',
+            border: '1px solid var(--border-medium)',
+            borderRadius: '8px',
+            padding: '0.85rem 1rem',
+            marginBottom: '1rem'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <KeyRound size={16} color="var(--gold-500)" />
+                <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-gold)' }}>
+                  Hugging Face Access Token (Optional)
+                </span>
+                {modelStatus?.hf_token_configured ? (
+                  <span className="pb-pill-tag" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)', fontSize: '0.72rem' }}>
+                    <CheckCircle2 size={12} />
+                    <span>
+                      Connected{modelStatus.hf_username ? ` (@${modelStatus.hf_username})` : ''} &bull; {modelStatus.hf_token_masked || 'hf_••••'}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="pb-pill-tag" style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                    Not Connected (Public models still work)
+                  </span>
+                )}
+              </div>
+              <a
+                href="https://huggingface.co/settings/tokens"
+                target="_blank"
+                rel="noreferrer"
+                style={{ fontSize: '0.72rem', color: '#38bdf8', display: 'flex', alignItems: 'center', gap: 4, textDecoration: 'underline' }}
+              >
+                <span>Get a free Read token</span>
+                <ExternalLink size={12} />
+              </a>
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <input
+                type="password"
+                autoComplete="off"
+                value={hfTokenInput}
+                onChange={(e) => setHfTokenInput(e.target.value)}
+                placeholder="Paste Read token (hf_...) — persisted safely in data/hf_token.json (works in Docker)"
+                style={{
+                  flex: 1,
+                  minWidth: '240px',
+                  fontSize: '0.82rem',
+                  fontFamily: 'var(--font-mono)',
+                  background: 'var(--bg-card)',
+                  color: '#ffffff',
+                  border: '1px solid var(--border-subtle)',
+                  padding: '0.45rem 0.75rem',
+                  borderRadius: '4px'
+                }}
+              />
+              <button
+                className="pb-btn pb-btn-primary"
+                onClick={handleSaveHfToken}
+                disabled={savingHfToken || !hfTokenInput.trim()}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '0.45rem 0.9rem',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  color: '#ffffff',
+                  background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                  border: '1px solid #38bdf8',
+                  borderRadius: '4px',
+                  cursor: savingHfToken || !hfTokenInput.trim() ? 'not-allowed' : 'pointer',
+                  opacity: savingHfToken || !hfTokenInput.trim() ? 0.6 : 1
+                }}
+              >
+                <KeyRound size={14} />
+                <span>{savingHfToken ? 'Verifying...' : 'Save & Verify Token'}</span>
+              </button>
+
+              {modelStatus?.hf_token_configured && (
+                <button
+                  className="pb-btn"
+                  onClick={handleClearHfToken}
+                  disabled={savingHfToken}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '0.45rem 0.8rem',
+                    fontSize: '0.78rem',
+                    fontWeight: 600,
+                    color: '#fca5a5',
+                    background: 'rgba(153, 27, 27, 0.25)',
+                    border: '1px solid rgba(239, 68, 68, 0.4)',
+                    borderRadius: '4px',
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Trash2 size={13} />
+                  <span>Disconnect</span>
+                </button>
+              )}
+            </div>
+
+            {hfTokenMsg && (
+              <div style={{
+                marginTop: 8,
+                fontSize: '0.75rem',
+                color: hfTokenMsg.type === 'success' ? '#10b981' : '#ef4444',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6
+              }}>
+                {hfTokenMsg.type === 'success' ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
+                <span>{hfTokenMsg.text}</span>
               </div>
             )}
           </div>

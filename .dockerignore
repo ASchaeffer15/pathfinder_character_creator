@@ -14,6 +14,7 @@ models
 aon_scraper
 data/srd_vault
 data/pfsrd2_cache
+data/hf_token.json
 *.exe
 *.gguf
 *.bin
