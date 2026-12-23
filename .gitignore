@@ -30,10 +30,20 @@ wheels/
 lora_output/
 models/
 
-# Intermediate Scraper Dumps & Vault Caches (parsed datasets and srdRemasterData.json are tracked)
+# Intermediate Scraper Dumps & Vault Caches (srdRemasterData.json is tracked)
 aon_scraper/raw/
 aon_scraper/sorted/
+aon_scraper/parsed/
 data/srd_vault/
+data/storage_config.json
+data/pathbuildertest.json
+backend/storage_config.json
+dist_installer/
+server.log
+
+# Compiled Windows executables (distributed via GitHub Releases or built via installer/build_installers.bat)
+Install_Prerequisites.exe
+Launch_Pathfinder.exe
 
 # Node / React
 node_modules/

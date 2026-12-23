@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Award, Plus, Trash2, Search, Filter, Check, Sparkles, BookOpen } from 'lucide-react';
+import { Award, Plus, Trash2, Search, Filter, Check } from 'lucide-react';
 import srdData from '../data/srdRemasterData.json';
 
 export default function FeatsTab({ character, onUpdateCharacter }) {
@@ -61,7 +61,7 @@ export default function FeatsTab({ character, onUpdateCharacter }) {
 
     // Collect all dedication feats so user can browse any archetype
     for (const [archName, lvlMap] of Object.entries(archFeatsDb)) {
-      for (const [lvl, fList] of Object.entries(lvlMap)) {
+      for (const [, fList] of Object.entries(lvlMap)) {
         for (const f of fList) {
           archetypeFeats.push({
             ...f,
@@ -86,7 +86,7 @@ export default function FeatsTab({ character, onUpdateCharacter }) {
       }
     }
     return result;
-  }, [character.class, character.ancestry, customFeats]);
+  }, [character.class, character.ancestry, character.heritage, customFeats]);
 
   // Filtered feats
   const filteredFeats = useMemo(() => {

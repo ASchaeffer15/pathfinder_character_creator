@@ -1,0 +1,15 @@
+# Optional Local Neural LLM & LangChain Dependencies
+# Install only if you want local GGUF model inference on GPU or CPU:
+#   pip install -r requirements-ai.txt
+-r requirements.txt
+huggingface-hub>=0.24.0
+transformers>=4.44.0
+accelerate>=0.33.0
+gguf>=0.10.0
+torch>=2.2.0
+langchain>=0.2.14
+langchain-community>=0.2.12
+langchain-core>=0.2.38
+
+# Recommended for fast, true quantized GGUF inference on consumer GPUs (4-24 GB VRAM):
+# pip install llama-cpp-python

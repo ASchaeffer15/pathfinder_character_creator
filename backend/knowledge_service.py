@@ -1,33 +1,77 @@
 """
-Knowledge Service & LangChain RAG Ingestion Pipeline
-Allows adding additional training/knowledge from user-provided text files (.txt, .md, .json)
-Chunks content using LangChain RecursiveCharacterTextSplitter, computes semantic embeddings,
-and performs similarity search to augment the Pathfinder AI model context.
+Knowledge Service & RAG Ingestion Pipeline
+Allows adding additional training/knowledge from user-provided text files (.txt, .md, .json).
+Chunks content using LangChain RecursiveCharacterTextSplitter when installed (with a built-in
+lightweight fallback splitter so Standard Mode requires no heavy AI packages), and performs
+similarity search to augment the Pathfinder AI model context.
 """
 
 import os
 import json
 import math
 import re
-from typing import List, Dict, Any, Optional
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+from typing import List, Dict, Any
+
+try:
+    from langchain_text_splitters import RecursiveCharacterTextSplitter as _LangChainSplitter
+except ImportError:
+    _LangChainSplitter = None
 
 # Storage location for ingested knowledge
-DATA_DIR = os.path.join(os.path.dirname(__file__), "..", "data")
+DATA_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data"))
 KNOWLEDGE_STORE_FILE = os.path.join(DATA_DIR, "knowledge_vectors.json")
 
+
+def _fallback_split_text(text: str, chunk_size: int = 500, chunk_overlap: int = 50) -> List[str]:
+    """Pure-Python recursive text splitter used when langchain-text-splitters is not installed."""
+    text = text.strip()
+    if not text:
+        return []
+    if len(text) <= chunk_size:
+        return [text]
+
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
+    chunks: List[str] = []
+    current = ""
+
+    for para in paragraphs:
+        if len(para) > chunk_size:
+            if current:
+                chunks.append(current.strip())
+                current = ""
+            step = max(1, chunk_size - chunk_overlap)
+            for start in range(0, len(para), step):
+                piece = para[start:start + chunk_size].strip()
+                if piece:
+                    chunks.append(piece)
+        elif not current:
+            current = para
+        elif len(current) + 2 + len(para) <= chunk_size:
+            current = f"{current}\n\n{para}"
+        else:
+            chunks.append(current.strip())
+            overlap_tail = current[-chunk_overlap:].strip() if chunk_overlap > 0 else ""
+            current = f"{overlap_tail}\n\n{para}".strip() if overlap_tail and len(overlap_tail) + 2 + len(para) <= chunk_size else para
+
+    if current.strip():
+        chunks.append(current.strip())
+
+    return chunks
+
+
 class KnowledgeService:
-    def __init__(self):
-        os.makedirs(DATA_DIR, exist_ok=True)
+    def __init__(self, store_file: str = KNOWLEDGE_STORE_FILE):
+        self.store_file = store_file
+        os.makedirs(os.path.dirname(self.store_file), exist_ok=True)
         self.documents: List[Dict[str, Any]] = []
         self.chunks: List[Dict[str, Any]] = []
         self._load_store()
 
     def _load_store(self):
         """Loads previously ingested knowledge chunks from disk."""
-        if os.path.exists(KNOWLEDGE_STORE_FILE):
+        if os.path.exists(self.store_file):
             try:
-                with open(KNOWLEDGE_STORE_FILE, "r", encoding="utf-8") as f:
+                with open(self.store_file, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     self.documents = data.get("documents", [])
                     self.chunks = data.get("chunks", [])
@@ -82,7 +126,8 @@ class KnowledgeService:
     def _save_store(self):
         """Persists knowledge documents and chunks."""
         try:
-            with open(KNOWLEDGE_STORE_FILE, "w", encoding="utf-8") as f:
+            os.makedirs(os.path.dirname(self.store_file), exist_ok=True)
+            with open(self.store_file, "w", encoding="utf-8") as f:
                 json.dump({
                     "documents": self.documents,
                     "chunks": self.chunks
@@ -92,15 +137,21 @@ class KnowledgeService:
 
     def ingest_text(self, title: str, text: str, chunk_size: int = 500, chunk_overlap: int = 50) -> Dict[str, Any]:
         """
-        Splits text with LangChain RecursiveCharacterTextSplitter and indexes chunks.
+        Splits text with LangChain RecursiveCharacterTextSplitter (or fallback) and indexes chunks.
         """
-        splitter = RecursiveCharacterTextSplitter(
-            chunk_size=chunk_size,
-            chunk_overlap=chunk_overlap,
-            separators=["\n\n", "\n", ". ", " ", ""]
-        )
-        split_texts = splitter.split_text(text)
-        
+        chunk_size = max(50, min(10000, int(chunk_size)))
+        chunk_overlap = max(0, min(chunk_size - 1, int(chunk_overlap)))
+
+        if _LangChainSplitter is not None:
+            splitter = _LangChainSplitter(
+                chunk_size=chunk_size,
+                chunk_overlap=chunk_overlap,
+                separators=["\n\n", "\n", ". ", " ", ""]
+            )
+            split_texts = splitter.split_text(text)
+        else:
+            split_texts = _fallback_split_text(text, chunk_size=chunk_size, chunk_overlap=chunk_overlap)
+
         doc_id = f"doc_{len(self.documents) + 1}_{int(abs(hash(title)) % 10000)}"
         new_doc = {
             "id": doc_id,
@@ -110,7 +161,7 @@ class KnowledgeService:
         }
         self.documents.append(new_doc)
 
-        # Store chunks with basic term-frequency vector embedding for local instant similarity
+        # Store chunks with term-set index for fast local lexical similarity
         for i, chunk_str in enumerate(split_texts):
             words = set(re.findall(r'\b[a-zA-Z]{3,}\b', chunk_str.lower()))
             self.chunks.append({
@@ -130,7 +181,7 @@ class KnowledgeService:
 
     def search_similar(self, query: str, top_k: int = 3) -> List[Dict[str, Any]]:
         """
-        Performs semantic/lexical similarity search against stored text chunks.
+        Performs lexical similarity search against stored text chunks.
         """
         query_terms = set(re.findall(r'\b[a-zA-Z]{3,}\b', query.lower()))
         if not query_terms:
@@ -141,7 +192,6 @@ class KnowledgeService:
             chunk_terms = set(ch.get("terms", []))
             overlap = query_terms.intersection(chunk_terms)
             if overlap:
-                # Jaccard / Overlap score
                 score = len(overlap) / (math.sqrt(len(query_terms)) * math.sqrt(max(1, len(chunk_terms))))
                 scored_chunks.append({
                     "chunk_id": ch["chunk_id"],
@@ -155,17 +205,18 @@ class KnowledgeService:
 
     def get_retrieved_context_prompt(self, query: str, top_k: int = 3) -> str:
         """
-        Formats retrieved knowledge chunks into a LangChain context snippet.
+        Formats retrieved knowledge chunks into a RAG context snippet.
         """
         results = self.search_similar(query, top_k=top_k)
         if not results:
             return ""
-        
+
         context_parts = ["--- RETRIEVED RULES & LORE CONTEXT (FROM CUSTOM TEXT TRAINING) ---"]
         for r in results:
             context_parts.append(f"[{r['source']} - Chunk #{r['chunk_id']} (Relevance: {int(r['score']*100)}%)]\n{r['text']}")
         context_parts.append("--- END RETRIEVED CONTEXT ---\n")
         return "\n\n".join(context_parts)
+
 
 # Singleton instance
 knowledge_service = KnowledgeService()

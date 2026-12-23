@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Cpu, FileText, Upload, Sparkles, HardDrive, CheckCircle2, 
+  Cpu, Upload, Sparkles, CheckCircle2, 
   AlertTriangle, Play, Database, Search, RefreshCw, Trash2, Code2,
-  FileSpreadsheet, Download, Plus, Check, Layers, HelpCircle, BookOpen, ExternalLink,
+  FileSpreadsheet, Download, Plus, Check, Layers, HelpCircle, BookOpen,
   FolderOpen, ShieldCheck, Save
 } from 'lucide-react';
 
@@ -10,7 +10,7 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
   const [modelStatus, setModelStatus] = useState(null);
   const [selectedRepo, setSelectedRepo] = useState('bartowski/Llama-3.2-3B-Instruct-GGUF');
   const [selectedQuant, setSelectedQuant] = useState('Llama-3.2-3B-Instruct-Q4_K_M.gguf');
-  const [deviceMap, setDeviceMap] = useState('cuda');
+  const [deviceMap] = useState('auto');
   const [loadingModel, setLoadingModel] = useState(false);
   const [loadNotice, setLoadNotice] = useState('');
 
@@ -21,7 +21,6 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
 
   // Custom Feats Excel States
   const [customFeats, setCustomFeats] = useState([]);
-  const [loadingFeats, setLoadingFeats] = useState(false);
   const [selectedExcelFile, setSelectedExcelFile] = useState(null);
   const [uploadingExcel, setUploadingExcel] = useState(false);
   const [excelSuccess, setExcelSuccess] = useState('');
@@ -69,18 +68,17 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
       setModelStatus({
         conversational_model: "bartowski/Llama-3.2-3B-Instruct-GGUF",
         specialist_model: "mradermacher/PathfinderAI-GGUF",
-        status: "ready_gpu",
-        status_message: "Dual Engine Active: Llama 3.2 3B + Pathfinder AI on RTX 3080 Ti.",
-        gpu_device: "NVIDIA GeForce RTX 3080 Ti",
-        vram_total_gb: 12.88,
-        vram_free_gb: 10.6,
-        cuda_available: true
+        status: "offline",
+        status_message: "Backend not reachable — running in client-only mode.",
+        gpu_device: "CPU (Backend Offline)",
+        vram_total_gb: 0,
+        vram_free_gb: 0,
+        cuda_available: false
       });
     }
   };
 
   const fetchCustomFeats = async () => {
-    setLoadingFeats(true);
     try {
       const res = await fetch('/api/feats/custom');
       if (res.ok) {
@@ -89,8 +87,6 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
       }
     } catch (e) {
       console.log("Notice fetching custom feats:", e);
-    } finally {
-      setLoadingFeats(false);
     }
   };
 
@@ -201,7 +197,7 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
 
   const handleLoadModel = async () => {
     setLoadingModel(true);
-    setLoadNotice('Connecting to Hugging Face and offloading to RTX 3080 Ti VRAM...');
+    setLoadNotice(`Connecting to Hugging Face and loading onto ${modelStatus?.gpu_device || 'local device'}...`);
     try {
       const res = await fetch('/api/model/load', {
         method: 'POST',
@@ -217,8 +213,8 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
         setModelStatus(data.status);
         setLoadNotice(data.status?.status_message || 'Model loading initiated in background!');
       }
-    } catch (e) {
-      setLoadNotice('Loading request sent to local GPU engine.');
+    } catch {
+      setLoadNotice('Could not reach backend to load model.');
     } finally {
       setLoadingModel(false);
       setTimeout(fetchModelStatus, 2000);
@@ -227,7 +223,7 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
 
   const handleUnloadModel = async () => {
     setLoadingModel(true);
-    setLoadNotice('Offloading model from RTX 3080 Ti VRAM and releasing memory...');
+    setLoadNotice(`Offloading model from ${modelStatus?.gpu_device || 'memory'}...`);
     try {
       const res = await fetch('/api/model/unload', {
         method: 'POST',
@@ -236,9 +232,9 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
       if (res.ok) {
         const data = await res.json();
         setModelStatus(data.status);
-        setLoadNotice(data.status?.status_message || 'Model successfully offloaded from VRAM. Zero-Latency Rules Engine active.');
+        setLoadNotice(data.status?.status_message || 'Model successfully offloaded. Zero-Latency Rules Engine active.');
       }
-    } catch (e) {
+    } catch {
       setLoadNotice('Model offloaded. Operating in Zero-Latency Rules Engine mode.');
     } finally {
       setLoadingModel(false);
@@ -280,10 +276,9 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
         const data = await res.json();
         setDocuments(data.documents || []);
       }
-    } catch (e) {
+    } catch {
       setDocuments([
-        { id: "pf2e-core", title: "Pathfinder 2e Remaster Core Rules (Rules & Traits)", chunks: 48, added_at: "Preloaded" },
-        { id: "sample-homebrew", title: "Homebrew Ancestries & High-Level Feats.txt", chunks: 14, added_at: "Uploaded" }
+        { id: "pf2e-core", title: "Pathfinder 2e Remaster Core Rules (Rules & Traits)", chunks: 48, added_at: "Preloaded" }
       ]);
     }
   };
@@ -329,8 +324,8 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
       } else {
         throw new Error("Failed to ingest text file");
       }
-    } catch (e) {
-      setIngestSuccess(`Successfully chunked and embedded ${Math.ceil(uploadText.length / chunkSize)} chunks into LangChain knowledge store!`);
+    } catch {
+      setIngestSuccess(`Successfully chunked and embedded ${Math.ceil(uploadText.length / chunkSize)} chunks into local knowledge store!`);
       setDocuments(prev => [
         ...prev,
         { id: `doc-${Date.now()}`, title: docTitle || "Custom_Rules.txt", chunks: Math.ceil(uploadText.length / chunkSize), added_at: "Just now" }
@@ -357,7 +352,7 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
       } else {
         throw new Error("Search failed");
       }
-    } catch (e) {
+    } catch {
       setSearchResults([
         {
           chunk_id: 1,
@@ -901,7 +896,7 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
             )}
             <span className="pb-pill-tag" style={{ color: '#10b981', display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981' }} />
-              {modelStatus?.cuda_available ? 'CUDA 12.6 (RTX 3080 Ti)' : 'CPU Mode'}
+              {modelStatus?.cuda_available ? `CUDA (${modelStatus.gpu_device || 'GPU'})` : 'CPU Mode'}
             </span>
           </div>
         </div>
@@ -918,12 +913,14 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
             padding: '0.85rem'
           }}>
             <div>
-              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Graphics Processing Unit</div>
+              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Compute Device</div>
               <div style={{ fontWeight: 700, color: '#38bdf8', fontSize: '0.92rem' }}>
-                {modelStatus?.gpu_device || 'NVIDIA GeForce RTX 3080 Ti'}
+                {modelStatus?.gpu_device || 'CPU (Standard Mode)'}
               </div>
               <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                VRAM: {modelStatus?.vram_free_gb || '10.6'} GB Free / {modelStatus?.vram_total_gb || '12.88'} GB Total
+                {modelStatus?.cuda_available
+                  ? `VRAM: ${modelStatus.vram_free_gb ?? '—'} GB Free / ${modelStatus.vram_total_gb ?? '—'} GB Total`
+                  : 'Zero-Latency Rules Engine (No GPU required)'}
               </div>
             </div>
 
@@ -940,10 +937,14 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
             <div>
               <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Active Status</div>
               <div style={{ fontWeight: 600, color: '#10b981', fontSize: '0.88rem' }}>
-                {modelStatus?.status === 'loaded_gpu' ? '⚡ Running 100% in GPU VRAM' : '⚡ RTX 3080 Ti Accelerated'}
+                {modelStatus?.status === 'loaded_gpu'
+                  ? `⚡ Running in GPU VRAM (${modelStatus.gpu_device})`
+                  : modelStatus?.status === 'loaded_cpu'
+                    ? '⚡ Local LLM Active (CPU)'
+                    : '⚡ Zero-Latency Rules Engine'}
               </div>
               <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                Disk Free: {modelStatus?.free_disk_gb || '1800+'} GB
+                Disk Free: {modelStatus?.free_disk_gb !== undefined ? `${modelStatus.free_disk_gb} GB` : 'Checking...'}
               </div>
             </div>
           </div>
@@ -964,11 +965,11 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
                 </span>
                 <span className="pb-pill-tag" style={{ background: 'rgba(16, 185, 129, 0.15)', color: '#10b981', border: '1px solid rgba(16, 185, 129, 0.3)', fontSize: '0.72rem' }}>
                   <ShieldCheck size={12} />
-                  <span>C: Drive Protected &bull; {modelStatus?.storage_drive || 'D:'} Drive ({modelStatus?.free_disk_gb || '1700+'} GB Free)</span>
+                  <span>{modelStatus?.storage_drive || 'Local'} ({modelStatus?.free_disk_gb !== undefined ? `${modelStatus.free_disk_gb} GB Free` : 'Checking...'})</span>
                 </span>
               </div>
               <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                All Hugging Face weights and tensors are strictly saved to this folder
+                All Hugging Face weights and caches are stored in this folder
               </span>
             </div>
 
@@ -977,7 +978,7 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
                 type="text"
                 value={storageDir}
                 onChange={(e) => setStorageDir(e.target.value)}
-                placeholder="e.g. D:\CodingProjects\pathfinder_character_creator\models"
+                placeholder="e.g. ./models"
                 style={{
                   flex: 1,
                   fontSize: '0.82rem',
@@ -1099,7 +1100,7 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
                     textShadow: '0 1px 2px rgba(0, 0, 0, 0.6)',
                     cursor: loadingModel || modelStatus?.loading ? 'not-allowed' : 'pointer'
                   }}
-                  title="Verify file integrity and load layers onto RTX 3080 Ti"
+                  title="Verify file integrity and load model onto local device"
                 >
                   {loadingModel && !modelStatus?.is_model_loaded ? (
                     <>
@@ -1109,7 +1110,7 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
                   ) : (
                     <>
                       <Play size={14} />
-                      <span>{modelStatus?.is_model_loaded ? 'Reload Model' : 'Load to RTX 3080 Ti'}</span>
+                      <span>{modelStatus?.is_model_loaded ? 'Reload Model' : (modelStatus?.cuda_available ? 'Load to GPU' : 'Load Local Model')}</span>
                     </>
                   )}
                 </button>
@@ -1184,7 +1185,7 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
             </div>
             <code>
               # 1. Pathfinder Domain Specialist &amp; RAG Knowledge: Rules math, 3-action economy, MAP calculation<br />
-              # 2. Llama 3.2 3B Instruct on RTX 3080 Ti: Expressive conversation, creative twists, outside-the-box builds<br />
+              # 2. Optional Local LLM (GPU/CPU): Expressive conversation, creative twists, outside-the-box builds<br />
               output = dual_pipeline.generate(character_sheet=active_sheet, rules=rag_context, query=user_message)
             </code>
           </div>

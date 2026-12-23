@@ -1,8 +1,8 @@
 import React from 'react';
 import { 
-  Sword, Shield, ShieldAlert, Sparkles, ChevronRight, Dices, Info
+  Sword, Shield, Sparkles, Dices
 } from 'lucide-react';
-import { SKILLS_LIST, WEAPONS_DB } from '../data/rulesData';
+import { SKILLS_LIST } from '../data/rulesData';
 
 export default function CharacterSheet({ 
   character, 
@@ -37,7 +37,7 @@ export default function CharacterSheet({
     const attrMod = character.abilities[attrKey]?.modifier || 0;
     const rank = character.skillsProf[skill.id] || 'U';
     const profBonus = getProfBonus(rank);
-    const itemBonus = 0;
+    const itemBonus = character.skillsItemBonus?.[skill.id] || 0;
     return attrMod + profBonus + itemBonus;
   };
 
@@ -53,6 +53,28 @@ export default function CharacterSheet({
   const toggleShield = () => {
     onUpdateCharacter({ shieldRaised: !character.shieldRaised });
   };
+
+  const allSkills = React.useMemo(() => {
+    const list = [...SKILLS_LIST];
+    const existingIds = new Set(list.map(s => s.id));
+    if (character.skillsProf) {
+      for (const [sId, sRank] of Object.entries(character.skillsProf)) {
+        if (!existingIds.has(sId) && sRank && sRank !== 'U') {
+          const formattedName = sId
+            .split('-')
+            .map(word => word.charAt(0).toUpperCase() + word.slice(1))
+            .join(' ');
+          list.push({
+            id: sId,
+            name: formattedName,
+            attribute: sId.includes('lore') ? 'INT' : 'WIS',
+            description: `Custom Lore / Skill: ${formattedName}`
+          });
+        }
+      }
+    }
+    return list;
+  }, [character.skillsProf]);
 
   return (
     <div className="pb-sheet-container">
@@ -211,8 +233,8 @@ export default function CharacterSheet({
                 <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Class DC ({character.level >= 17 ? 'Master' : character.level >= 9 ? 'Expert' : 'Trained'})</div>
                 <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-gold)', fontFamily: 'var(--font-mono)' }}>
                   {(() => {
-                    const keyAttr = character.class === 'Wizard' ? 'intelligence' :
-                                    character.class === 'Rogue' ? 'dexterity' :
+                    const keyAttr = ['Wizard', 'Inventor', 'Witch', 'Alchemist'].includes(character.class) ? 'intelligence' :
+                                    ['Rogue', 'Swashbuckler', 'Gunslinger'].includes(character.class) ? 'dexterity' :
                                     ['Druid', 'Cleric'].includes(character.class) ? 'wisdom' :
                                     ['Bard', 'Sorcerer', 'Oracle'].includes(character.class) ? 'charisma' : 'strength';
                     const keyMod = character.abilities?.[keyAttr]?.modifier ?? character.abilities?.strength?.modifier ?? 0;
@@ -253,7 +275,7 @@ export default function CharacterSheet({
             <div className="pb-card-body" style={{ padding: 0 }}>
               <table className="pb-skills-table">
                 <tbody>
-                  {SKILLS_LIST.map((skill) => {
+                  {allSkills.map((skill) => {
                     const total = getSkillTotal(skill);
                     const currentRank = character.skillsProf[skill.id] || 'U';
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Shield, Sparkles, Heart, Code2 } from 'lucide-react';
+import { Shield, Code2 } from 'lucide-react';
 
 export default function Footer() {
   const currentYear = new Date().getFullYear();
@@ -55,7 +55,7 @@ export default function Footer() {
         </span>
 
         <span style={{ color: 'var(--text-muted)' }}>
-          • All Rights Reserved.
+          • Licensed under Apache 2.0.
         </span>
       </div>
 

@@ -162,47 +162,49 @@ Follow these steps to pull down the repository and start using it immediately:
 
 ### Step 1: Clone the Repository
 ```bash
-git clone https://github.com/your-username/pathfinder-character-creator.git
-cd pathfinder-character-creator
+git clone https://github.com/ASchaeffer15/pathfinder_character_creator.git
+cd pathfinder_character_creator
 ```
 
-### Step 2: Set Up a Python Virtual Environment
+### Step 2: 1-Click Quick Start (Recommended)
+
+- **Windows**: Double-click `run_local.bat` (auto-creates `venv`, installs lightweight Standard Mode dependencies, opens your browser, and starts the server).
+- **macOS / Linux**:
+  ```bash
+  chmod +x run_local.sh
+  ./run_local.sh
+  ```
+
+### Step 3: Manual Setup (Optional)
 
 - **Windows (PowerShell / Command Prompt)**:
   ```powershell
   python -m venv venv
   .\venv\Scripts\activate
+  pip install -r requirements.txt
+  python run_app.py
   ```
 - **macOS / Linux**:
   ```bash
   python3 -m venv venv
   source venv/bin/activate
+  pip install -r requirements.txt
+  python run_app.py
   ```
 
-### Step 3: Install Audited Dependencies
-
-All dependencies are verified with `pip-audit` for zero security vulnerabilities:
-
+*(Optional Local Neural LLM Mode)*: If you want to download and run local GGUF models via `llama-cpp-python` or Hugging Face Transformers, install the optional AI extras:
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-ai.txt
+# Recommended for true quantized GGUF inference on consumer GPUs (4-24 GB VRAM):
+pip install llama-cpp-python
 ```
 
-*(Optional verification)*: Run the automated security scanner to verify all installed packages:
+*(Optional security verification)*: Run the automated vulnerability scanner:
 ```bash
 python verify_packages.py requirements.txt
 ```
 
-### Step 4: Launch the Application
-
-Start the integrated web server:
-
-```bash
-python run_app.py
-```
-
-> **Windows 1-Click Shortcut**: You can also simply double-click `run_local.bat`, which automatically detects your Python installation, activates your `venv`, verifies dependencies, and starts the server.
-
-### Step 5: Open in Your Browser
+### Step 4: Open in Your Browser
 
 Open your web browser and navigate to:
 👉 **[http://localhost:8000](http://localhost:8000)**
@@ -394,7 +396,7 @@ pathfinder_character_creator/
 | `GET` | `/api/model/status` | Model quantization, device map, GPU/CPU telemetry, disk status |
 | `POST` | `/api/model/load` | Trigger Transformers model download and initialization |
 | `POST` | `/api/chat` | Send prompt with character context, RAG toggle, and custom persona |
-| `POST` | `/api/character/build` | Build complete PF2e character from natural language prompt or parameters |
+| `POST` | `/api/character/generate` (alias: `/api/character/build`) | Build complete PF2e character from parameters |
 | `GET` | `/api/feats/template` | Download official `.xlsx` spreadsheet template for custom feats |
 | `POST` | `/api/feats/upload-excel` | Upload custom feats `.xlsx` spreadsheet and ingest into builder & RAG |
 | `GET` | `/api/feats/custom` | List all uploaded custom feats |
@@ -419,7 +421,7 @@ The application's AI Co-Pilot utilizes a **Dual-Engine Architecture** pairing a 
 
 ## 📜 Licensing, Model References & Legal Notices
 
-This project is open-source software with component attributions and third-party licenses documented in detail in the [NOTICE](file:///d:/CodingProjects/pathfinder_character_creator/NOTICE) file.
+This project is open-source software with component attributions and third-party licenses documented in detail in the [NOTICE](NOTICE) file.
 
 ### 1. Application License
 The core codebase, character builder engine, API, and frontend components of **Pathfinder 2e Character Forge & AI Studio** are licensed under the **[Apache License 2.0](LICENSE)**.

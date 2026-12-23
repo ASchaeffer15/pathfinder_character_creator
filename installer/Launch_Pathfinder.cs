@@ -13,6 +13,8 @@ namespace PathfinderLauncher
     {
         private NotifyIcon trayIcon;
         private Process backendProcess;
+        private StreamWriter serverLogWriter;
+        private string serverLogPath;
         private string projectDir;
         private System.Windows.Forms.Timer pollTimer;
         private int pollAttempts = 0;
@@ -133,21 +135,36 @@ namespace PathfinderLauncher
                 return;
             }
 
-            // Launch run_app.py windowless
+            // Launch run_app.py windowless with stdout/stderr logged to server.log
             try
             {
+                serverLogPath = Path.Combine(projectDir, "server.log");
+                serverLogWriter = new StreamWriter(serverLogPath, false) { AutoFlush = true };
+
                 ProcessStartInfo psi = new ProcessStartInfo {
                     FileName = pythonExe,
                     Arguments = "run_app.py",
                     WorkingDirectory = projectDir,
                     UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
                     CreateNoWindow = true
                 };
 
-                backendProcess = Process.Start(psi);
-                trayIcon.ShowBalloonTip(4000, "Pathfinder 2e Character Forge", "Starting local AI engine & web server...", ToolTipIcon.Info);
+                backendProcess = new Process { StartInfo = psi };
+                backendProcess.OutputDataReceived += (s, ev) => {
+                    if (!string.IsNullOrEmpty(ev.Data)) { try { serverLogWriter.WriteLine(ev.Data); } catch { } }
+                };
+                backendProcess.ErrorDataReceived += (s, ev) => {
+                    if (!string.IsNullOrEmpty(ev.Data)) { try { serverLogWriter.WriteLine("[ERR] " + ev.Data); } catch { } }
+                };
 
-                // Start polling until http://127.0.0.1:8000 is ready
+                backendProcess.Start();
+                backendProcess.BeginOutputReadLine();
+                backendProcess.BeginErrorReadLine();
+                trayIcon.ShowBalloonTip(4000, "Pathfinder 2e Character Forge", "Starting local engine & web server...", ToolTipIcon.Info);
+
+                // Start polling until http://127.0.0.1:8000/api/health is ready
                 pollAttempts = 0;
                 pollTimer = new System.Windows.Forms.Timer();
                 pollTimer.Interval = 500;
@@ -164,6 +181,34 @@ namespace PathfinderLauncher
         private void PollTimer_Tick(object sender, EventArgs e)
         {
             pollAttempts++;
+            if (backendProcess != null && backendProcess.HasExited)
+            {
+                pollTimer.Stop();
+                pollTimer.Dispose();
+                pollTimer = null;
+
+                string logTail = "";
+                try
+                {
+                    if (serverLogWriter != null) serverLogWriter.Flush();
+                    if (!string.IsNullOrEmpty(serverLogPath) && File.Exists(serverLogPath))
+                    {
+                        string[] lines = File.ReadAllLines(serverLogPath);
+                        int start = Math.Max(0, lines.Length - 12);
+                        logTail = "\n\nRecent server.log output:\n" + string.Join("\n", lines, start, lines.Length - start);
+                    }
+                }
+                catch { }
+
+                MessageBox.Show(
+                    "The Pathfinder backend server exited unexpectedly (exit code " + backendProcess.ExitCode + ")." + logTail,
+                    "Pathfinder 2e Server Error",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+                ExitApp();
+                return;
+            }
+
             if (IsServerAlive())
             {
                 pollTimer.Stop();
@@ -182,10 +227,9 @@ namespace PathfinderLauncher
                 pollTimer.Dispose();
                 pollTimer = null;
 
-                // Server took too long or had an error
-                trayIcon.Text = "Pathfinder 2e (Starting / Check Logs)";
+                trayIcon.Text = "Pathfinder 2e (Starting / Check server.log)";
                 DialogResult res = MessageBox.Show(
-                    "The server is taking longer than expected to start.\n\nWould you like to open the browser anyway?",
+                    "The server is taking longer than expected to start.\nCheck server.log for details.\n\nWould you like to open the browser anyway?",
                     "Pathfinder 2e Launch Notice",
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Information);
@@ -201,7 +245,7 @@ namespace PathfinderLauncher
         {
             try
             {
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:8000/api/model/status");
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:8000/api/health");
                 req.Timeout = 800;
                 req.Method = "GET";
                 using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
@@ -269,6 +313,11 @@ namespace PathfinderLauncher
                     Process.Start(psi);
                 }
                 catch { }
+            }
+
+            if (serverLogWriter != null)
+            {
+                try { serverLogWriter.Close(); serverLogWriter.Dispose(); } catch { }
             }
 
             if (trayIcon != null)

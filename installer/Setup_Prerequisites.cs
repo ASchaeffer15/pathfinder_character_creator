@@ -180,8 +180,8 @@ namespace PathfinderInstaller
             this.Controls.Add(chkDesktopShortcut);
 
             chkCuda = new CheckBox();
-            chkCuda.Text = "Enable NVIDIA CUDA PyTorch acceleration (if GPU found)";
-            chkCuda.Checked = true;
+            chkCuda.Text = "Install optional Local LLM & GPU packages (PyTorch + Transformers, ~3 GB)";
+            chkCuda.Checked = false;
             chkCuda.ForeColor = Color.FromArgb(229, 231, 235);
             chkCuda.Location = new Point(20, 552);
             chkCuda.AutoSize = true;
@@ -481,7 +481,7 @@ namespace PathfinderInstaller
         {
             isDepsInstalled = false;
             string venvPython = Path.Combine(projectDir, "venv", "Scripts", "python.exe");
-            string testScript = "import fastapi, uvicorn, pydantic, langchain; print('OK')";
+            string testScript = "import fastapi, uvicorn, pydantic, openpyxl; print('OK')";
 
             if (isVenvReady)
             {
@@ -699,21 +699,14 @@ namespace PathfinderInstaller
             Log("Upgrading pip...");
             RunProcessWithLog(pyCmd, "-m pip install --upgrade pip");
 
-            // 2. PyTorch CUDA check
-            if (chkCuda.Checked && isNvidiaGpu)
-            {
-                Log("Installing PyTorch with CUDA acceleration (cu121)...");
-                RunProcessWithLog(pipCmd, "install torch>=2.2.0 --index-url https://download.pytorch.org/whl/cu121");
-            }
-
-            // 3. Install requirements.txt
+            // 2. Install lightweight Standard Mode requirements.txt
             if (File.Exists(reqFile))
             {
-                Log(string.Format("Installing packages from {0}...", reqFile));
+                Log(string.Format("Installing Standard Mode packages from {0}...", reqFile));
                 int code = RunProcessWithLog(pipCmd, string.Format("install -r \"{0}\"", reqFile));
                 if (code == 0)
                 {
-                    Log("All requirements installed successfully!");
+                    Log("Core requirements installed successfully!");
                     isDepsInstalled = true;
                 }
                 else
@@ -724,7 +717,27 @@ namespace PathfinderInstaller
             else
             {
                 Log("requirements.txt not found in project directory. Installing essentials directly...");
-                RunProcessWithLog(pipCmd, "install fastapi uvicorn pydantic langchain transformers accelerate huggingface-hub openpyxl");
+                RunProcessWithLog(pipCmd, "install fastapi uvicorn pydantic requests python-multipart openpyxl");
+            }
+
+            // 3. Optional Local LLM / GPU packages (opt-in)
+            if (chkCuda.Checked)
+            {
+                string aiReqFile = Path.Combine(projectDir, "requirements-ai.txt");
+                if (isNvidiaGpu)
+                {
+                    Log("Installing PyTorch with NVIDIA CUDA acceleration (cu124)...");
+                    int cudaCode = RunProcessWithLog(pipCmd, "install torch --index-url https://download.pytorch.org/whl/cu124");
+                    if (cudaCode != 0)
+                    {
+                        Log("CUDA wheel index unavailable for this Python version; falling back to default PyPI PyTorch wheel.");
+                    }
+                }
+                if (File.Exists(aiReqFile))
+                {
+                    Log(string.Format("Installing optional AI packages from {0}...", aiReqFile));
+                    RunProcessWithLog(pipCmd, string.Format("install -r \"{0}\"", aiReqFile));
+                }
             }
         }
 
@@ -819,6 +832,8 @@ namespace PathfinderInstaller
         // ==========================================
         private void DownloadFileWithProgress(string url, string destPath, string componentName)
         {
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            Exception downloadError = null;
             using (WebClient client = new WebClient())
             {
                 AutoResetEvent done = new AutoResetEvent(false);
@@ -828,10 +843,19 @@ namespace PathfinderInstaller
                         e.BytesReceived / 1048576.0, e.TotalBytesToReceive / 1048576.0));
                 };
                 client.DownloadFileCompleted += (s, e) => {
+                    if (e.Error != null) downloadError = e.Error;
                     done.Set();
                 };
                 client.DownloadFileAsync(new Uri(url), destPath);
                 done.WaitOne();
+            }
+            if (downloadError != null)
+            {
+                throw new Exception(string.Format("Failed to download {0}: {1}", componentName, downloadError.Message), downloadError);
+            }
+            if (!File.Exists(destPath) || new FileInfo(destPath).Length == 0)
+            {
+                throw new Exception(string.Format("Downloaded file for {0} is missing or empty.", componentName));
             }
         }
 

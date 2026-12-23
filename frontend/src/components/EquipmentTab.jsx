@@ -1,7 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { Backpack, Coins, Plus, Trash2, Shield, Sword, Target, Package, Search, Check, Crosshair } from 'lucide-react';
+import { Backpack, Coins, Trash2, Sword, Target, Package, Crosshair } from 'lucide-react';
 import srdData from '../data/srdRemasterData.json';
-import { WEAPONS_DB, ARMOR_DB } from '../data/rulesData';
 
 const ALL_WEAPONS = srdData.weapons || [];
 

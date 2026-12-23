@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Sparkles, Check, ChevronRight, ChevronLeft, X, EyeOff, 
-  HelpCircle, Compass, Shield, Sword, Cpu, FileSpreadsheet, Layers
+  Sparkles, Check, ChevronRight, ChevronLeft, X,
+  Compass, Shield, Sword, Cpu, FileSpreadsheet
 } from 'lucide-react';
 
 const TOUR_STORAGE_KEY = 'pf2e_shepherd_tour_dismissed';
 
-export default function ShepherdTour({ activeTab, onSelectTab, isOpen, onClose, onOpen }) {
+export default function ShepherdTour({ onSelectTab, isOpen, onClose }) {
   const [currentStep, setCurrentStep] = useState(0);
   const [dontShowAgain, setDontShowAgain] = useState(true);
   const [visible, setVisible] = useState(false);
@@ -39,7 +39,7 @@ export default function ShepherdTour({ activeTab, onSelectTab, isOpen, onClose, 
           <p style={{ color: '#f8fafc', marginBottom: 10 }}>
             Welcome to the definitive Pathfinder 2nd Edition (Remaster) toolkit. Everything runs locally with 
             <strong> zero cloud lock-in</strong>, pairing an instantaneous offline rules engine with optional 
-            RTX 3080 Ti hardware acceleration.
+            local GPU or CPU AI acceleration.
           </p>
           <ul style={{ paddingLeft: 18, color: '#e2e8f0', display: 'flex', flexDirection: 'column', gap: 6 }}>
             <li><strong>Header HUD:</strong> Live HP, Armor Class, Saving Throws, and 1-Click Interactive Dice Roller.</li>
@@ -105,17 +105,17 @@ export default function ShepherdTour({ activeTab, onSelectTab, isOpen, onClose, 
     },
     {
       title: "AI Studio, VRAM Manager & Offloading",
-      subtitle: "Pre-Verified Downloads, RTX 3080 Ti Acceleration, and 1-Click Offload",
+      subtitle: "Pre-Verified Downloads, Optional Local GPU Acceleration, and 1-Click Offload",
       icon: <Cpu size={32} style={{ color: '#fbbf24' }} />,
       tab: 'ai-studio',
       description: (
         <div>
           <p style={{ color: '#f8fafc', marginBottom: 10 }}>
-            Full control over your GPU hardware and machine learning models:
+            Full control over your hardware and optional local machine learning models:
           </p>
           <ul style={{ paddingLeft: 18, color: '#e2e8f0', display: 'flex', flexDirection: 'column', gap: 6 }}>
             <li><strong>Pre-Download Verification:</strong> Repository, size, disk headroom, and cache integrity are verified before any network transfer.</li>
-            <li><strong>100% GPU Offload:</strong> Accelerate Llama 3.2 3B & Pathfinder models on your 12GB RTX 3080 Ti.</li>
+            <li><strong>Optional Local LLM Offload:</strong> Accelerate Llama 3.2 3B &amp; Pathfinder models on a compatible NVIDIA CUDA GPU or CPU when optional AI dependencies are installed.</li>
             <li><strong>1-Click VRAM Offloading:</strong> Instantly reclaim GPU memory with the <em>"Offload from VRAM"</em> button and seamlessly transition back to Zero-Latency Rules Engine mode.</li>
             <li><strong>RAG Rule Ingestion:</strong> Chunk and embed custom rulebook text files directly into vector memory.</li>
           </ul>

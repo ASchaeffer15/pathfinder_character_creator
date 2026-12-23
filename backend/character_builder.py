@@ -312,10 +312,11 @@ def parse_user_intent(prompt: str) -> Dict[str, Any]:
             if not detected_bg and cand:
                 detected_bg = cand.title()
 
-    # Pattern C: Match whole word background names from DB
+    # Pattern C: Match whole word background names from DB (ignore generic words like 'quick' unless explicit)
     if not detected_bg:
+        ignored_bg_words = {"quick", "guard", "noble", "scout", "miner", "cook", "artist", "hunter", "sailor", "soldier"}
         for b_name, b_obj in sorted(BG_MAP.items(), key=lambda x: len(x[0]), reverse=True):
-            if len(b_name) >= 5 and re.search(r'\b' + re.escape(b_name) + r'\b', p_lower):
+            if len(b_name) >= 5 and b_name not in ignored_bg_words and re.search(r'\b' + re.escape(b_name) + r'\b', p_lower):
                 detected_bg = b_obj["name"]
                 break
     if not detected_bg:
@@ -402,11 +403,20 @@ def parse_user_intent(prompt: str) -> Dict[str, Any]:
                 if not any(clean.lower() == uf.lower() for uf in user_feats):
                     user_feats.append(clean.title())
 
-    # Pattern C: Check AoN vault feats mentioned anywhere in the prompt
-    for feat_lower, feat_name in VAULT_FEATS.items():
-        if len(feat_lower) >= 5 and re.search(r'\b' + re.escape(feat_lower) + r'\b', p_lower):
-            if feat_lower not in [detected_class.lower(), detected_ancestry.lower(), detected_bg.lower(), "shield", "staff", "strike", "greataxe", "greatsword", "warhammer"]:
-                if feat_name not in user_feats and not any(feat_name.lower() == uf.lower() for uf in user_feats):
+    # Pattern C: Fast O(N) n-gram lookup against indexed vault feats (avoids 8,800 regex scans per message)
+    tokens = re.findall(r"[a-z0-9]+(?:'[a-z0-9]+)?", p_lower)
+    excluded_words = {
+        detected_class.lower(), detected_ancestry.lower(), detected_bg.lower(),
+        "shield", "staff", "strike", "greataxe", "greatsword", "warhammer",
+        "quick", "charge", "focus", "guard", "dodge", "climb", "sneak", "feint"
+    }
+    max_n = min(5, len(tokens))
+    for n in range(max_n, 1, -1):  # Multi-word feats (2-5 words) avoid single-word false positives
+        for i in range(len(tokens) - n + 1):
+            phrase = " ".join(tokens[i:i + n])
+            if phrase in VAULT_FEATS and phrase not in excluded_words:
+                feat_name = VAULT_FEATS[phrase]
+                if not any(feat_name.lower() == uf.lower() for uf in user_feats):
                     user_feats.append(feat_name)
 
     # If this was a capability demonstration query, inject flagship feats
@@ -496,10 +506,11 @@ def calculate_continuous_attribute_scores(primary_attr: str, cls: str, level: in
         prio.remove(primary_attr)
         prio.insert(0, primary_attr)
 
+    # Level 1 legal 9-boost array (2 Ancestry + 2 Background + 1 Class + 4 Free = 9 boosts)
     current_scores = {
         prio[0]: 18,
-        prio[1]: 16 if cls not in ["Fighter", "Barbarian"] else 14,
-        prio[2]: 14 if cls not in ["Fighter", "Barbarian"] else 14,
+        prio[1]: 14 if cls in ["Fighter", "Barbarian"] else 16,
+        prio[2]: 14 if cls in ["Fighter", "Barbarian"] else 12,
         prio[3]: 12,
         prio[4]: 10,
         prio[5]: 10
@@ -618,7 +629,7 @@ def get_armor_details(cls: str, level: int, dex_mod: int, arm_prof: str) -> Dict
     prof_bonus_map = {"Trained": 2, "Expert": 4, "Master": 6, "Legendary": 8}
 
     potency = 3 if level >= 18 else 2 if level >= 11 else 1 if level >= 5 else 0
-    resilient_val = 3 if level >= 20 else 2 if level >= 14 else 1 if level >= 5 else 0
+    resilient_val = 3 if level >= 20 else 2 if level >= 14 else 1 if level >= 8 else 0
     resilient_title = "Major Resilient" if resilient_val == 3 else "Greater Resilient" if resilient_val == 2 else "Resilient" if resilient_val == 1 else ""
 
     if cls in ["Fighter", "Champion"]:
@@ -1106,7 +1117,8 @@ def build_character(
     base_speed = a_data.get("speed", 25)
 
     if not heritage_name:
-        heritage = a_data.get("heritages", [{}])[0].get("name", "Versatile Heritage")
+        heritages = a_data.get("heritages") or []
+        heritage = heritages[0].get("name", "Versatile Heritage") if heritages else "Versatile Heritage"
     else:
         heritage = heritage_name
 
@@ -1376,10 +1388,13 @@ def build_character(
                 "description": f_desc
             })
 
-    # Pull class feats dynamically from Archives of Nethys dataset
+    # Pull class feats dynamically from SRD dataset ONLY for unfilled class feat slots
     aon_class_feats = SRD_DATA.get("class_feats", {}).get(cls.lower(), {})
     for lvl_req in [1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20]:
         if lvl_req <= level:
+            already_filled = any(f.get("type") == "Class" and f.get("level") == lvl_req for f in all_feats)
+            if already_filled:
+                continue
             avail = aon_class_feats.get(str(lvl_req), aon_class_feats.get(lvl_req, []))
             for cand in avail:
                 if not any(f["name"].lower() == cand["name"].lower() for f in all_feats):
@@ -1524,13 +1539,13 @@ def build_character(
 
     # 6. Universal General & Ancestry Feats Progression
     general_progression = [
-        (3, "Incredible Initiative", "General", "+2 circumstance to initiative."),
-        (7, "Fast Recovery", "General", "Regain double HP on rest."),
-        (11, "True Perception", "General", "+2 to spot hidden creatures."),
-        (15, "Incredible Investiture", "General", "Invest up to 12 items simultaneously."),
-        (19, "Apex Vitality", "General", "Gain legendary resilience and resistance to physical trauma.")
+        (3, "Toughness", "General", "Increase your maximum Hit Points by your level and reduce Recovery Check DC."),
+        (7, "Incredible Initiative", "General", "+2 circumstance bonus to initiative rolls."),
+        (11, "Fast Recovery", "General", "Regain double HP on rest and improve saves against diseases and poisons."),
+        (15, "Incredible Investiture", "General", "Increase your maximum invested magic items from 10 to 12."),
+        (19, "True Perception", "General", "You gain the effects of a 6th-rank truesight spell.")
     ]
-    if not any("shield block" in f["name"].lower() for f in all_feats):
+    if cls in ["Fighter", "Champion", "Druid", "Inventor"] and not any("shield block" in f["name"].lower() for f in all_feats):
         general_progression.insert(0, (1, "Shield Block", "General", "Absorb damage with shield hardness."))
 
     for f_lvl, f_name, f_type, f_desc in general_progression:
@@ -1543,20 +1558,25 @@ def build_character(
                 "description": f_desc
             })
 
-    # High-level Ancestry feats
-    ancestry_progression = [
-        (5, "Clever Improviser", "Ancestry", "Add level bonus to all untrained skills."),
-        (17, "Heroic Presence", "Ancestry", "+1 status bonus to saves and attack rolls for all allies.")
-    ]
-    for f_lvl, f_name, f_type, f_desc in ancestry_progression:
-        if f_lvl <= level and not any(f["name"].lower() == f_name.lower() for f in all_feats):
-            all_feats.append({
-                "id": f_name.lower().replace(" ", "-"),
-                "name": f_name,
-                "type": f_type,
-                "level": f_lvl,
-                "description": f_desc
-            })
+    # Ancestry feats pulled accurately for the character's actual ancestry (Levels 1, 5, 9, 13, 17)
+    anc_feats_db = SRD_DATA.get("ancestry_feats", {}).get(ancestry.lower(), {})
+    for anc_slot in [1, 5, 9, 13, 17]:
+        if anc_slot <= level:
+            has_slot = any(f.get("type") == "Ancestry" and f.get("level") == anc_slot for f in all_feats)
+            if has_slot:
+                continue
+            cand_list = anc_feats_db.get(str(anc_slot), anc_feats_db.get(anc_slot, []))
+            for cand in cand_list:
+                if not any(f["name"].lower() == cand["name"].lower() for f in all_feats):
+                    all_feats.append({
+                        "id": cand.get("id") or re.sub(r'[^a-z0-9]+', '-', cand["name"].lower()).strip('-'),
+                        "name": cand["name"],
+                        "type": "Ancestry",
+                        "level": cand.get("level", anc_slot),
+                        "actions": cand.get("actions", 0),
+                        "description": cand.get("description", "")
+                    })
+                    break
 
     # Equipment and Wealth by level
     gear_data = get_equipment_and_wealth(level, cls, weapon_equipment, armor_name, armor_bulk, primary_attr)
@@ -1571,7 +1591,13 @@ def build_character(
     # Level-scaled Skill Proficiencies
     skills_prof = get_level_scaled_skills_prof(cls, level, bg_skill, all_feats, active_archetype, perception_prof)
 
-    free_boosts = [primary_attr, "constitution", "dexterity", "wisdom"]
+    # Deduplicated 4 Free Ability Boosts (PF2e rules forbid boosting the same attribute twice in one step)
+    free_boosts = []
+    for attr in [primary_attr, "constitution", "dexterity", "wisdom", "strength", "intelligence", "charisma"]:
+        if attr not in free_boosts:
+            free_boosts.append(attr)
+        if len(free_boosts) == 4:
+            break
 
     return {
         "name": name,

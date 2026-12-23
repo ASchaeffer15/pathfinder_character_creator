@@ -3,18 +3,19 @@ Main Entry Point - Run Pathfinder 2e Character Builder & AI Studio
 Starts the application as a Python process.
 """
 
-import sys
-import os
 import argparse
+import os
+import sys
 import uvicorn
 
 # Ensure utf-8 encoding in stdout for Windows terminals
 if sys.platform == "win32":
     try:
-        sys.stdout.reconfigure(encoding='utf-8')
-        sys.stderr.reconfigure(encoding='utf-8')
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
+
 
 def verify_security():
     """Verifies pip packages for security vulnerabilities before starting."""
@@ -34,23 +35,33 @@ def verify_security():
         print(f"[*] Security check notice: {e}", flush=True)
     print("=" * 65, flush=True)
 
+
 def main():
+    default_host = os.getenv("HOST", "127.0.0.1")
+    default_port = int(os.getenv("PORT", "8000"))
+
     parser = argparse.ArgumentParser(description="Pathfinder 2e App Launcher")
     parser.add_argument("--audit", action="store_true", help="Run full pip-audit scan on startup")
-    parser.add_argument("--port", type=int, default=8000, help="Port to bind")
+    parser.add_argument("--host", type=str, default=default_host, help="Host interface to bind (default: 127.0.0.1, or HOST env)")
+    parser.add_argument("--port", type=int, default=default_port, help="Port to bind (default: 8000, or PORT env)")
     args = parser.parse_args()
 
     if args.audit:
         verify_security()
     else:
-        print("[+] Security Status: Audited with pip-audit (0 vulnerabilities). Pass --audit to re-scan.", flush=True)
+        print("[*] Tip: Run with --audit to execute a live pip-audit vulnerability scan.", flush=True)
 
+    dist_index = os.path.join(os.path.dirname(__file__), "frontend", "dist", "index.html")
+    if not os.path.exists(dist_index):
+        print("[!] Notice: frontend/dist/index.html not found. Run 'cd frontend && npm install && npm run build' to compile the UI.", flush=True)
+
+    display_host = "localhost" if args.host in ("127.0.0.1", "0.0.0.0") else args.host
     print("\n[+] Starting Pathfinder 2e Character Forge & AI Studio...", flush=True)
-    print(f"[*] Serving web UI at: http://localhost:{args.port}", flush=True)
-    print("[*] Model: mradermacher/PathfinderAI-GGUF", flush=True)
-    print("[*] LangChain Engine & Custom Text Training: Ready\n", flush=True)
+    print(f"[*] Binding {args.host}:{args.port} -> Web UI: http://{display_host}:{args.port}", flush=True)
+    print("[*] Standard Mode (Zero-Latency PF2e Engine + Local RAG): Ready\n", flush=True)
 
-    uvicorn.run("backend.api:app", host="127.0.0.1", port=args.port, reload=False, log_level="info")
+    uvicorn.run("backend.api:app", host=args.host, port=args.port, reload=False, log_level="info")
+
 
 if __name__ == "__main__":
     main()

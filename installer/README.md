@@ -2,14 +2,16 @@
 
 This directory contains the tools and sources for the Windows native executable installer and companion launcher for **Pathfinder 2e Character Forge & AI Studio**.
 
+Pre-built Windows `.exe` binaries and portable ZIPs can be published automatically on **GitHub Releases** (using the workflow template in `installer/github-release-workflow.yml`) rather than committed to Git source control. You can also compile them locally anytime by running `installer\build_installers.bat`.
+
 ---
 
 ## 📦 What Was Created
 
 | File | Type | Description |
 |---|---|---|
-| `Install_Prerequisites.exe` (Root) | Windows GUI Application | Detects, downloads, and silently installs Python 3.11 (64-bit), Microsoft Visual C++ Redistributable, CUDA/PyTorch, sets up the virtual environment (`venv`), installs `requirements.txt`, and creates Desktop shortcuts. |
-| `Launch_Pathfinder.exe` (Root) | Windows Tray Application | Starts the backend server silently in the background, waits for `localhost:8000` to respond, automatically opens your default browser, and sits in the system tray with handy controls. |
+| `Install_Prerequisites.exe` (Root) | Windows GUI Application | Detects, downloads, and silently installs Python 3.11 (64-bit), Microsoft Visual C++ Redistributable, sets up the virtual environment (`venv`), installs lightweight Standard Mode `requirements.txt` (with optional opt-in CUDA/PyTorch LLM extras), and creates Desktop shortcuts. |
+| `Launch_Pathfinder.exe` (Root) | Windows Tray Application | Starts the backend server silently in the background (logging output to `server.log`), waits for `localhost:8000/api/health` to respond, automatically opens your default browser, and sits in the system tray with handy controls. |
 | `installer/Setup_Prerequisites.cs` | C# Source Code | Source code for the prerequisites installer GUI. |
 | `installer/Launch_Pathfinder.cs` | C# Source Code | Source code for the background launcher. |
 | `installer/app.ico` | Windows Multi-Icon | Multi-resolution Windows icon (16x16 to 256x256) embedded in both executables. |

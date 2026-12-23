@@ -13,6 +13,8 @@ import AIChatDrawer from './components/AIChatDrawer';
 import DiceModal from './components/DiceModal';
 import Footer from './components/Footer';
 import ShepherdTour from './components/ShepherdTour';
+import ErrorBoundary from './components/ErrorBoundary';
+import { parsePathbuilderJson } from './utils/pathbuilderAdapter';
 
 const initialCharacter = {
   name: "Valeros of Absalom",
@@ -156,7 +158,7 @@ export default function App() {
         const data = await res.json();
         setModelStatus(data);
       }
-    } catch (e) {
+    } catch {
       // offline fallback
     }
   };
@@ -195,47 +197,62 @@ export default function App() {
   };
 
   const handleRollDice = (title, formula, bonus = 0) => {
-    // Parse standard formulas like 1d20+7 or 1d8+4
-    let result = 0;
-    let rolls = [];
-    if (formula.includes('d20')) {
-      const r = Math.floor(Math.random() * 20) + 1;
-      rolls.push(r);
-      result = r + bonus;
-    } else if (formula.includes('d8')) {
-      const r = Math.floor(Math.random() * 8) + 1;
-      rolls.push(r);
-      result = r + (parseInt(formula.split('+')[1]) || 0);
-    } else if (formula.includes('d6')) {
-      const r = Math.floor(Math.random() * 6) + 1;
-      rolls.push(r);
-      result = r + (parseInt(formula.split('+')[1]) || 0);
-    } else if (formula.includes('d4')) {
-      const r = Math.floor(Math.random() * 4) + 1;
-      rolls.push(r);
-      result = r + (parseInt(formula.split('+')[1]) || 0);
-    } else {
-      const r = Math.floor(Math.random() * 20) + 1;
-      rolls.push(r);
-      result = r + bonus;
+    // Parse standard & multi-term PF2e formulas (e.g. "1d20+9", "4d12+14 S + 1d6 Fire", "2d6-1")
+    const expr = String(formula || '1d20').trim();
+    const diceRegex = /(\d*)d(\d+)/gi;
+    const rolls = [];
+    let total = 0;
+    let rolledD20 = false;
+    let matchedAnyDice = false;
+
+    let match;
+    while ((match = diceRegex.exec(expr)) !== null) {
+      matchedAnyDice = true;
+      const count = Math.max(1, Math.min(50, parseInt(match[1], 10) || 1));
+      const sides = Math.max(2, Math.min(1000, parseInt(match[2], 10) || 20));
+      if (sides === 20) rolledD20 = true;
+      for (let i = 0; i < count; i++) {
+        const r = Math.floor(Math.random() * sides) + 1;
+        rolls.push(r);
+        total += r;
+      }
     }
 
-    const isNat20 = rolls.includes(20);
-    const isNat1 = rolls.includes(1);
+    if (!matchedAnyDice) {
+      const r = Math.floor(Math.random() * 20) + 1;
+      rolls.push(r);
+      total = r + (Number(bonus) || 0);
+      rolledD20 = true;
+    } else {
+      // Extract standalone numeric modifiers outside of NdS tokens (e.g. +14, -2)
+      const withoutDice = expr.replace(/(\d*)d(\d+)/gi, '');
+      const modMatches = withoutDice.match(/[+-]\s*\d+/g);
+      if (modMatches && modMatches.length > 0) {
+        for (const m of modMatches) {
+          total += parseInt(m.replace(/\s+/g, ''), 10) || 0;
+        }
+      } else if (bonus) {
+        total += Number(bonus) || 0;
+      }
+    }
+
+    const isNat20 = rolledD20 && rolls.length === 1 && rolls[0] === 20;
+    const isNat1 = rolledD20 && rolls.length === 1 && rolls[0] === 1;
+    const rollId = Date.now();
 
     setLastDiceBanner({
       title,
-      formula,
+      formula: expr,
       rolls,
-      result,
+      result: total,
       isNat20,
       isNat1,
-      id: Date.now()
+      id: rollId
     });
 
-    // Auto dismiss banner after 5 seconds
+    // Auto dismiss banner after 5 seconds (matching this exact rollId)
     setTimeout(() => {
-      setLastDiceBanner(prev => (prev?.id === lastDiceBanner?.id ? null : prev));
+      setLastDiceBanner(prev => (prev?.id === rollId ? null : prev));
     }, 5000);
   };
 
@@ -243,7 +260,7 @@ export default function App() {
     const jsonStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(character, null, 2));
     const dlAnchorElem = document.createElement('a');
     dlAnchorElem.setAttribute("href", jsonStr);
-    dlAnchorElem.setAttribute("download", `${character.name.replace(/\s+/g, '_')}_PF2e.json`);
+    dlAnchorElem.setAttribute("download", `${(character.name || 'Character').replace(/\s+/g, '_')}_PF2e.json`);
     dlAnchorElem.click();
   };
 
@@ -253,17 +270,36 @@ export default function App() {
     const reader = new FileReader();
     reader.onload = (event) => {
       try {
-        const parsed = JSON.parse(event.target.result);
-        setCharacter(parsed);
-        alert(`Successfully imported "${parsed.name}"!`);
+        const raw = JSON.parse(event.target.result);
+        const normalized = parsePathbuilderJson(raw);
+        if (!normalized || typeof normalized !== 'object' || !normalized.abilities?.strength) {
+          throw new Error("Missing required character attributes.");
+        }
+        setCharacter({
+          ...initialCharacter,
+          ...normalized,
+          saves: { ...initialCharacter.saves, ...(normalized.saves || {}) },
+          savesProf: { ...initialCharacter.savesProf, ...(normalized.savesProf || {}) },
+          abilities: { ...initialCharacter.abilities, ...(normalized.abilities || {}) },
+          skillsProf: { ...(normalized.skillsProf || initialCharacter.skillsProf) },
+          currency: { ...initialCharacter.currency, ...(normalized.currency || {}) },
+          strikes: Array.isArray(normalized.strikes) ? normalized.strikes : initialCharacter.strikes,
+          feats: Array.isArray(normalized.feats) ? normalized.feats : [],
+          spells: Array.isArray(normalized.spells) ? normalized.spells : [],
+          equipment: Array.isArray(normalized.equipment) ? normalized.equipment : []
+        });
+        alert(`Successfully imported "${normalized.name || 'Character'}"!`);
       } catch (err) {
-        alert("Failed to parse JSON file. Please ensure it is a valid Pathfinder character export.");
+        alert(`Failed to import character JSON: ${err.message || 'Please ensure it is a valid Pathfinder or Pathbuilder 2e JSON export.'}`);
+      } finally {
+        e.target.value = '';
       }
     };
     reader.readAsText(file);
   };
 
   return (
+    <ErrorBoundary onReset={() => setCharacter(initialCharacter)}>
     <div className="pb-root">
       {/* Top Header & Stats */}
       <Header
@@ -401,5 +437,6 @@ export default function App() {
         onClose={() => setTourOpen(false)}
       />
     </div>
+    </ErrorBoundary>
   );
 }

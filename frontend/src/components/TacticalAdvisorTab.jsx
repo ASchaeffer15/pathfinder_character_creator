@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { 
-  Crosshair, Shield, Swords, Sparkles, AlertTriangle, CheckCircle2, 
-  HelpCircle, ArrowRight, Dices, RotateCcw, Heart, Zap, ShieldAlert,
-  Flame, Compass, Eye, ShieldCheck, Play
+  Crosshair, Swords, Sparkles, CheckCircle2, 
+  Dices, Zap, Compass, Eye, Play
 } from 'lucide-react';
 
 export default function TacticalAdvisorTab({ character, onUpdateCharacter, onRollDice }) {
@@ -207,11 +206,8 @@ export default function TacticalAdvisorTab({ character, onUpdateCharacter, onRol
       onRollDice(action.label, action.formula, action.bonus);
       setActionFeedback(`Rolled ${action.formula} damage!`);
     } else if (action.type === 'ac_boost') {
-      onUpdateCharacter({
-        shieldRaised: true,
-        ac: character.ac >= 20 ? character.ac : character.ac + 2
-      });
-      setActionFeedback(`Shield Raised! Character AC temporarily boosted to ${character.ac >= 20 ? character.ac : character.ac + 2}.`);
+      onUpdateCharacter({ shieldRaised: true });
+      setActionFeedback(`Shield Raised! Effective AC is now ${character.ac + 2}.`);
     }
   };
 

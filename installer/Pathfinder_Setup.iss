@@ -32,8 +32,8 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-; Copy all project files excluding git, cache and virtualenv
-Source: "..\\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".git\*,.github\*,venv\*,__pycache__\*,*.pyc,node_modules\*,*.tmp"
+; Copy project files excluding git, caches, virtualenvs, local model weights, and raw scraper dumps
+Source: "..\\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".git\*,.github\*,venv\*,.venv\*,__pycache__\*,*.pyc,node_modules\*,frontend\node_modules\*,models\*,aon_scraper\raw\*,aon_scraper\sorted\*,aon_scraper\parsed\*,data\srd_vault\*,dist_installer\*,*.gguf,*.bin,*.safetensors,*.tmp,*.log"
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\installer\app.ico"

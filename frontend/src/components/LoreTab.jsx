@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, Scroll, Feather, Flame } from 'lucide-react';
+import { Scroll, Feather, Flame } from 'lucide-react';
 
 export default function LoreTab({ character, onUpdateCharacter }) {
   return (

@@ -8,7 +8,7 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
-dist
+# Note: frontend/dist is intentionally tracked so users can run the app without Node.js
 dist-ssr
 *.local
 

@@ -1,7 +1,7 @@
 import React from 'react';
 import { 
-  Shield, Heart, Eye, Activity, Sparkles, Dices, 
-  RotateCcw, Download, Upload, Bot, Moon, Compass, Cpu
+  Shield, Heart, Eye, Activity, Dices, 
+  Download, Upload, Bot, Moon, Compass, Cpu
 } from 'lucide-react';
 
 export default function Header({ 
@@ -63,8 +63,8 @@ export default function Header({
             onClick={() => onSelectTab && onSelectTab('ai-studio')}
             title={
               modelStatus?.is_model_loaded 
-                ? `Active in RTX 3080 Ti VRAM: ${modelStatus.active_model}. Click to view telemetry or offload.`
-                : 'Zero-Latency Rules Engine Mode (Model Offloaded). Click to load model into GPU.'
+                ? `Active on ${modelStatus.gpu_device || 'Local Device'}: ${modelStatus.active_model}. Click to view telemetry or offload.`
+                : 'Zero-Latency Rules Engine Mode (Model Offloaded). Click to configure or load a local LLM.'
             }
             style={{
               display: 'flex',

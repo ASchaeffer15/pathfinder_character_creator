@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Wand2, Plus, Sparkles, Flame, Shield, Search, Check, Zap, BookOpen, Star, HelpCircle } from 'lucide-react';
+import { Wand2, Sparkles, Search, Check, BookOpen, Star } from 'lucide-react';
 import { SPELLS_DB } from '../data/rulesData';
 import srdData from '../data/srdRemasterData.json';
 

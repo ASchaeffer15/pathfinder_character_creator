@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { X, Dices, RotateCcw, Sparkles } from 'lucide-react';
+import { X, Dices } from 'lucide-react';
 
-export default function DiceModal({ isOpen, onClose, onRollDice, lastRoll }) {
+export default function DiceModal({ isOpen, onClose }) {
   const [modifier, setModifier] = useState(0);
   const [numDice, setNumDice] = useState(1);
   const [history, setHistory] = useState([]);

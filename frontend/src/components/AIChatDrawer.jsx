@@ -1,8 +1,62 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { 
-  Bot, Send, X, Sparkles, Check, ChevronRight, Dices, RefreshCw, 
-  Layers, Database, Settings, Sliders, RotateCcw, Zap
+  Bot, Send, X, Sparkles, RefreshCw, 
+  Layers, Database, Sliders, RotateCcw, Zap
 } from 'lucide-react';
+
+// Lightweight, XSS-safe Markdown renderer for chat bubbles
+function renderInlineMarkdown(text) {
+  const tokens = [];
+  const regex = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g;
+  let lastIdx = 0;
+  let match;
+  let k = 0;
+  while ((match = regex.exec(text)) !== null) {
+    if (match.index > lastIdx) {
+      tokens.push(text.slice(lastIdx, match.index));
+    }
+    const token = match[0];
+    if (token.startsWith('**')) {
+      tokens.push(<strong key={k++}>{token.slice(2, -2)}</strong>);
+    } else if (token.startsWith('*')) {
+      tokens.push(<em key={k++}>{token.slice(1, -1)}</em>);
+    } else if (token.startsWith('`')) {
+      tokens.push(<code key={k++} style={{ background: 'rgba(255,255,255,0.08)', padding: '0.05rem 0.3rem', borderRadius: 3 }}>{token.slice(1, -1)}</code>);
+    }
+    lastIdx = regex.lastIndex;
+  }
+  if (lastIdx < text.length) {
+    tokens.push(text.slice(lastIdx));
+  }
+  return tokens;
+}
+
+function FormattedMessage({ text }) {
+  const lines = String(text || '').split('\n');
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+      {lines.map((line, idx) => {
+        const trimmed = line.trim();
+        if (!trimmed) return <div key={idx} style={{ height: '0.35rem' }} />;
+        if (trimmed === '---') return <hr key={idx} style={{ border: 'none', borderTop: '1px solid var(--border-subtle)', margin: '0.35rem 0' }} />;
+        if (trimmed.startsWith('#### ')) {
+          return <div key={idx} style={{ fontWeight: 700, fontSize: '0.86rem', color: 'var(--text-gold)', marginTop: '0.2rem' }}>{renderInlineMarkdown(trimmed.slice(5))}</div>;
+        }
+        if (trimmed.startsWith('### ')) {
+          return <div key={idx} style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--text-gold)', marginTop: '0.2rem' }}>{renderInlineMarkdown(trimmed.slice(4))}</div>;
+        }
+        if (trimmed.startsWith('> ')) {
+          return (
+            <div key={idx} style={{ borderLeft: '3px solid var(--gold-500)', paddingLeft: '0.6rem', color: 'var(--text-secondary)', fontStyle: 'italic' }}>
+              {renderInlineMarkdown(trimmed.slice(2))}
+            </div>
+          );
+        }
+        return <div key={idx}>{renderInlineMarkdown(line)}</div>;
+      })}
+    </div>
+  );
+}
 
 const DEFAULT_PERSONA_PROMPT = `You are a warm, friendly, deeply helpful, and collaborative Pathfinder 2nd Edition (Remaster) AI companion.
 You love thinking outside the box—finding surprising synergies, unusual ancestry/class combinations, and clever tactical tricks while keeping the math and rules completely sound.
@@ -266,10 +320,11 @@ export default function AIChatDrawer({
             model_source: data.model_source || "Dual Engine (Llama 3.2 + Pathfinder)"
           }
         ]);
+        setLoading(false);
       } else {
         throw new Error("Chat request failed");
       }
-    } catch (err) {
+    } catch {
       // Local fallback intelligent response
       setTimeout(() => {
         let fallbackReply = "";
@@ -363,8 +418,6 @@ export default function AIChatDrawer({
         ]);
         setLoading(false);
       }, 400);
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -425,9 +478,9 @@ export default function AIChatDrawer({
           <button onClick={resetChat} style={{ color: 'var(--text-muted)' }} title="Restart Conversation">
             <RotateCcw size={16} />
           </button>
-          <div className="pb-ai-status-pill online" title="Llama 3.2 3B + Pathfinder AI on RTX 3080 Ti">
+          <div className="pb-ai-status-pill online" title="Zero-Latency Rules Engine & Optional Local LLM">
             <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10b981' }} />
-            <span>Dual-Engine (Llama 3.2 + PF2e)</span>
+            <span>Dual-Engine (PF2e + AI)</span>
           </div>
           <button onClick={onClose} style={{ color: 'var(--text-muted)' }} title="Close Chat">
             <X size={18} />
@@ -489,7 +542,7 @@ export default function AIChatDrawer({
       <div className="pb-ai-messages">
         {messages.map((msg) => (
           <div key={msg.id} className={`chat-bubble ${msg.sender}`}>
-            <div style={{ whiteSpace: 'pre-wrap' }}>{msg.text}</div>
+            <FormattedMessage text={msg.text} />
             
             {/* Interactive Options inside message */}
             {msg.options && (

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Check, ChevronDown, ChevronRight, User, Shield, Briefcase, Zap, Plus, Minus, 
-  AlertCircle, Lock, Unlock, Sparkles, Search, Award, Hammer, Heart, Star, Compass
+  Check, ChevronDown, ChevronRight, Plus, Minus, 
+  Lock, Unlock, Sparkles, Search, Hammer, Heart, Star, Compass
 } from 'lucide-react';
 import srdData from '../data/srdRemasterData.json';
 
@@ -35,7 +35,6 @@ export default function BuildTab({ character, onUpdateCharacter }) {
 
   // Find active selections
   const currentAncestry = ancestries.find(a => a.name.toLowerCase() === character.ancestry.toLowerCase()) || ancestries[0] || { name: character.ancestry, heritages: [] };
-  const currentBackground = backgrounds.find(b => b.name.toLowerCase() === character.background.toLowerCase()) || backgrounds[0] || { name: character.background, boosts: [], skill: '', feat: '' };
   const currentClass = classes.find(c => c.name.toLowerCase() === character.class.toLowerCase()) || classes[0] || { name: character.class, hpPerLevel: 10 };
 
   // Calculate HP gain per level
@@ -115,11 +114,12 @@ export default function BuildTab({ character, onUpdateCharacter }) {
     });
   };
 
-  // Step 4: Toggle Free Boosts
+  // Step 4: Toggle Free Boosts (adjusts target attribute delta cleanly without wiping higher-level boosts or AC)
   const toggleFreeBoost = (abilityKey) => {
     const activeBoosts = character.freeBoosts || [];
+    const isRemoving = activeBoosts.includes(abilityKey);
     let updated;
-    if (activeBoosts.includes(abilityKey)) {
+    if (isRemoving) {
       updated = activeBoosts.filter(k => k !== abilityKey);
     } else {
       if (activeBoosts.length >= 4) {
@@ -129,45 +129,30 @@ export default function BuildTab({ character, onUpdateCharacter }) {
       updated = [...activeBoosts, abilityKey];
     }
 
-    // Recalculate Ability Scores
-    const baseScores = { strength: 10, dexterity: 10, constitution: 10, intelligence: 10, wisdom: 10, charisma: 10 };
-    
-    // Class Key Boost
-    if (character.class === "Fighter" || character.class === "Barbarian" || character.class === "Champion") {
-      baseScores.strength += 2;
-    } else if (character.class === "Wizard" || character.class === "Witch" || character.class === "Alchemist") {
-      baseScores.intelligence += 2;
-    } else if (character.class === "Rogue" || character.class === "Swashbuckler" || character.class === "Gunslinger") {
-      baseScores.dexterity += 2;
-    } else if (character.class === "Cleric" || character.class === "Druid") {
-      baseScores.wisdom += 2;
-    } else if (character.class === "Bard" || character.class === "Sorcerer") {
-      baseScores.charisma += 2;
-    }
+    const currentAbility = character.abilities?.[abilityKey] || { score: 10, modifier: 0 };
+    const prevScore = currentAbility.score ?? 10;
+    const nextScore = isRemoving
+      ? (prevScore > 18 ? prevScore - 1 : Math.max(8, prevScore - 2))
+      : (prevScore >= 18 ? prevScore + 1 : prevScore + 2);
 
-    // Background Boosts
-    if (currentBackground.boosts && currentBackground.boosts.length > 0) {
-      const bKey = currentBackground.boosts[0].toLowerCase();
-      if (baseScores[bKey] !== undefined) baseScores[bKey] += 2;
-    }
+    const newAbilities = {
+      ...character.abilities,
+      [abilityKey]: {
+        score: nextScore,
+        modifier: Math.floor((nextScore - 10) / 2)
+      }
+    };
 
-    // 4 Free Boosts
-    updated.forEach(k => {
-      if (baseScores[k] !== undefined) baseScores[k] += 2;
-    });
-
-    const newAbilities = {};
-    for (const [k, score] of Object.entries(baseScores)) {
-      newAbilities[k] = {
-        score,
-        modifier: Math.floor((score - 10) / 2)
-      };
-    }
+    // Preserve level & armor proficiency when DEX changes; adjust only by effective Dex cap delta
+    const prevDexMod = character.abilities?.dexterity?.modifier || 0;
+    const nextDexMod = newAbilities.dexterity?.modifier || 0;
+    const cap = character.dexCap ?? 5;
+    const dexDelta = Math.min(nextDexMod, cap) - Math.min(prevDexMod, cap);
 
     onUpdateCharacter({
       freeBoosts: updated,
       abilities: newAbilities,
-      ac: 10 + (newAbilities.dexterity?.modifier || 0) + (character.armorBonus || 0)
+      ac: (character.ac || 10) + dexDelta
     });
   };
 
