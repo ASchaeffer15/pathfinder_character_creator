@@ -13,7 +13,7 @@
 **A next-generation Pathfinder 2nd Edition (Remaster) Character Builder and AI Co-Pilot.**  
 Combines the iconic interface of **Pathbuilder 2e** with local AI reasoning powered by **LangChain**, **Hugging Face Transformers**, and **RAG Knowledge Ingestion** from custom text files.
 
-[Features](#-key-features) • [System Specs](#-system-requirements--minimum-specs) • [Setup Instructions](#-setup--installation-instructions) • [AI Architecture](#-ai--langchain-architecture) • [Custom Training (RAG)](#-adding-custom-training-from-text-files) • [API Docs](#-api-endpoints) • [License & Model References](#-licensing-model-references--legal-notices)
+[Features](#-key-features) • [System Specs](#-system-requirements--minimum-specs) • [Setup Instructions](#-setup--installation-instructions) • [Hugging Face Setup](#-hugging-face-sign-up--access-token-optional) • [AI Architecture](#-ai--langchain-architecture) • [Custom Training (RAG)](#-adding-custom-training-from-text-files) • [API Docs](#-api-endpoints) • [License & Model References](#-licensing-model-references--legal-notices)
 
 </div>
 
@@ -237,6 +237,56 @@ Open your web browser and navigate to:
    ```bash
    docker run -p 8000:8000 ghcr.io/aschaeffer15/pathfinder_character_creator:latest
    ```
+
+---
+
+## 🤗 Hugging Face Sign-Up & Access Token (Optional)
+
+> [!NOTE]
+> **Not required for Standard Mode!** You only need a free Hugging Face account if you want to download local neural LLM weights (`requirements-ai.txt`) with higher download speeds/rate limits, or if you want to access gated repositories (such as Meta's official Llama models).
+
+### Step 1: Create a Free Account
+1. Go to **[https://huggingface.co/join](https://huggingface.co/join)**.
+2. Enter your email address and create a password, then pick a username.
+3. Open the confirmation email from Hugging Face and click the verification link to activate your account.
+
+### Step 2: Create a Read-Only Access Token
+1. While signed in, open **[https://huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)** (or click your profile icon → **Settings** → **Access Tokens**).
+2. Click **+ Create new token**.
+3. Select the **Read** token type (write permissions are not needed).
+4. Give it a name such as `pathfinder-character-forge` and click **Create token**.
+5. Copy the generated token (it starts with `hf_...`) and keep it private.
+
+> [!CAUTION]
+> **Never commit your `hf_...` token to Git or paste it into public issues/screenshots.** Treat it like a password.
+
+### Step 3: Connect Your Token Locally
+First install the optional AI dependencies (`pip install -r requirements-ai.txt`), then authenticate using **either** method:
+
+* **Option 1 — Interactive CLI login (Recommended, saves token locally):**
+  ```bash
+  hf auth login
+  # (Or on older huggingface-hub versions: huggingface-cli login)
+  ```
+  Paste your `hf_...` token when prompted and press Enter.
+
+* **Option 2 — Environment variable (per terminal session):**
+  - **Windows PowerShell:**
+    ```powershell
+    $env:HF_TOKEN = "hf_your_token_here"
+    python run_app.py
+    ```
+  - **macOS / Linux:**
+    ```bash
+    export HF_TOKEN="hf_your_token_here"
+    python run_app.py
+    ```
+
+### Step 4: (Optional) Request Access to Gated Models
+The default quantized GGUF repositories (`bartowski/Llama-3.2-3B-Instruct-GGUF` and `mradermacher/PathfinderAI-GGUF`) are public and work right away. If you ever choose to load an official gated repository (such as `meta-llama/Llama-3.2-3B-Instruct`):
+1. Visit the model's page on Hugging Face while logged in.
+2. Review the license terms and click **Agree and access repository**.
+3. Once approved, your `HF_TOKEN` will automatically authorize downloads in **AI Studio & Knowledge** (all files are stored in this project's `models/` folder).
 
 ---
 
