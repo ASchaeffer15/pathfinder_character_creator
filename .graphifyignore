@@ -1,0 +1,24 @@
+# Exclude large binary/data dumps, compiled bundles, and third-party caches from the code graph
+models/
+aon_scraper/
+data/srd_vault/
+data/knowledge_vectors.json
+data/pathbuildertest.json
+frontend/node_modules/
+frontend/dist/
+frontend/package-lock.json
+frontend/src/data/srdRemasterData.json
+frontend/src/data/defaultPathbuilderCharacter.json
+venv/
+.venv/
+__pycache__/
+dist_installer/
+*.exe
+*.gguf
+*.bin
+*.safetensors
+*.xlsx
+*.ico
+*.png
+*.svg
+*.log
