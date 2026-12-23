@@ -13,6 +13,7 @@ services:
       - HOST=0.0.0.0
       - PORT=8000
       - HF_TOKEN=${HF_TOKEN:-}
+      - ALLOW_REMOTE_STORAGE_CONFIG=${ALLOW_REMOTE_STORAGE_CONFIG:-false}
     volumes:
       - ./data:/app/data
       - ./models:/app/models

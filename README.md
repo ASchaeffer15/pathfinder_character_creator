@@ -95,26 +95,35 @@ Choose whichever option feels most comfortable:
 
 If you already use **Docker Desktop**:
 
-1. Download or clone this repository and open a terminal in the project folder.
-2. Run:
-   ```bash
-   docker compose up --build
-   ```
-   *(On Windows, you can also just double-click `run_docker.bat`.)*
+1. Download or clone this repository into a folder.
+2. **Start it with 1 click:**
+   - **Windows:** Double-click **`run_docker.bat`**.
+   - **macOS / Linux:** Run `chmod +x run_docker.sh && ./run_docker.sh`.
+   - *(Or run `docker compose up --build` in any terminal.)*
 3. Open **[http://localhost:8000](http://localhost:8000)** in your browser.
 
-<details>
-<summary><b>Extra Docker options (custom port, optional local AI, or prebuilt image)</b></summary>
+#### ⚙️ Customizing Docker Settings with `.env` (No Code Required)
 
-- **Use a different port (e.g., `8080`):**
-  ```bash
-  PORT=8080 docker compose up --build
-  ```
-- **Include optional PyTorch / Transformers local AI packages inside Docker:**
-  ```bash
-  INSTALL_AI=true docker compose up --build
-  ```
-- **Enable NVIDIA GPU passthrough in Docker (Windows WSL 2 / Linux):**
+The repository includes a ready-to-use **[`.env.example`](.env.example)** template. The first time you run `run_docker.bat` or `./run_docker.sh`, it automatically creates a personal **`.env`** file for you (or you can copy `.env.example` and rename it to `.env` yourself).
+
+Open `.env` in Notepad / TextEdit, change any value, save, and restart `run_docker.bat` (or `./run_docker.sh`):
+
+| Property | Options / Example | What It Does |
+|---|---|---|
+| **`AI_MODE`** | `standard` *(default)*, `cpu`, or `gpu` | **`standard`** = fast ~300 MB build, works on any PC/Mac.<br>**`cpu`** = installs optional PyTorch/Transformers local AI on CPU.<br>**`gpu`** = installs local AI **and** attaches your NVIDIA GPU automatically! |
+| **`PORT`** | `8000` *(default)* or `8080` | Changes the browser address (e.g., `http://localhost:8080`) if port `8000` is busy. |
+| **`HF_TOKEN`** | `hf_...` *(leave blank if not needed)* | Optional free Hugging Face Read token for faster downloads or gated models. *(You can also paste this in the Web UI under **AI Studio & Knowledge**.)* |
+| **`INSTALL_AI`** | `false` *(default)* or `true` | Only needed if you run `docker compose up --build` directly instead of `run_docker.bat` / `run_docker.sh`. |
+| **`COMPOSE_FILE`** | *(commented out by default)* | Uncomment `COMPOSE_PATH_SEPARATOR=:` and `COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml` in `.env` if you run plain `docker compose up --build` and want NVIDIA GPU passthrough automatically with no `-f` flags. |
+| **`ALLOW_REMOTE_STORAGE_CONFIG`** | `false` *(default)* | Security setting — keeps model storage path changes restricted to your local computer (`localhost`). |
+
+> [!NOTE]
+> **Why `.env.example` instead of committing `.env`?** `.env` is intentionally ignored by Git (`.gitignore`) so your personal settings and `HF_TOKEN` can **never** be accidentally uploaded to GitHub.
+
+<details>
+<summary><b>Extra Docker CLI commands (prebuilt GHCR image or manual GPU flag)</b></summary>
+
+- **Enable NVIDIA GPU passthrough from the command line without editing `.env`:**
   ```bash
   INSTALL_AI=true docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
   ```
@@ -439,11 +448,13 @@ pathfinder_character_creator/
 ├── scripts/                        # Sync PFSRD2 rules, compile AoN data, and test suite
 ├── installer/                      # Optional Windows GUI launcher, Inno Setup script & release workflow template
 ├── Dockerfile & docker-compose.yml # Multi-stage production container build
+├── docker-compose.gpu.yml          # Optional NVIDIA GPU passthrough override
+├── .env.example                    # Documented configuration template (auto-copied to local .env)
 ├── requirements.txt                # Lightweight Standard Mode Python dependencies (0 CVEs)
 ├── requirements-ai.txt             # Optional local PyTorch / Transformers / GGUF AI extras
 ├── run_app.py                      # Main FastAPI/Uvicorn server entry point
-├── run_local.bat / run_local.sh    # 1-click launchers for Windows, macOS, and Linux
-├── run_docker.bat                  # 1-click Docker launcher for Windows
+├── run_local.bat / run_local.sh    # 1-click native Python launchers (Windows, macOS, Linux)
+├── run_docker.bat / run_docker.sh  # 1-click Docker launchers (reads AI_MODE from .env)
 ├── verify_packages.py              # pip-audit vulnerability check script
 ├── train_lora.py                   # CLI RAG ingestion & LoRA fine-tuning template
 └── AGENTS.md                       # Codebase map & Graphify knowledge-graph guide
