@@ -13,6 +13,7 @@ dist_installer
 models
 aon_scraper
 data/srd_vault
+data/pfsrd2_cache
 *.exe
 *.gguf
 *.bin

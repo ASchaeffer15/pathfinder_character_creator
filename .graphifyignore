@@ -2,6 +2,7 @@
 models/
 aon_scraper/
 data/srd_vault/
+data/pfsrd2_cache/
 data/knowledge_vectors.json
 data/pathbuildertest.json
 frontend/node_modules/

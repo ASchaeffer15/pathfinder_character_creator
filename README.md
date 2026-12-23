@@ -312,7 +312,13 @@ python -m scripts.test_interpret
 4. Click **"Train / Ingest into LangChain"**.
 5. Test semantic retrieval using the search box. The AI companion will now cite your custom text file in chat!
 
-### Method 2: Using the CLI (`train_lora.py`)
+### Method 2: Refresh Latest PF2e Remaster Rules (`PFSRD2-Data`)
+Sync the latest official PF2e Remaster rules (conditions, skills & actions, weapon/armor specializations, shields, armor, and traits from *Player Core*, *Player Core 2*, *GM Core*, *Treasure Vault Remastered*, *War of Immortals*, *Howl of the Wild*, *Battlecry!*) directly from [`devonjones/PFSRD2-Data`](https://github.com/devonjones/PFSRD2-Data) in ~5 seconds (zero startup cost):
+```bash
+python -m scripts.sync_pfsrd2 --reset-memory
+```
+
+### Method 3: Using the CLI (`train_lora.py`)
 ```bash
 # Ingest into LangChain vector memory (RAG mode)
 python train_lora.py --file data/my_homebrew_rules.txt --chunk_size 500

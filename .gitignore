@@ -35,6 +35,7 @@ aon_scraper/raw/
 aon_scraper/sorted/
 aon_scraper/parsed/
 data/srd_vault/
+data/pfsrd2_cache/
 data/storage_config.json
 data/pathbuildertest.json
 backend/storage_config.json
