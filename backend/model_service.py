@@ -521,29 +521,89 @@ class DualModelService:
 
         char_desc = ""
         if character_context:
-            abilities = character_context.get("abilities", {})
+            abilities = character_context.get("abilities") or {}
             feat_names = _extract_item_names(character_context.get("feats", []))
-            strike_names = _extract_item_names(character_context.get("strikes", []))
+            strike_items = character_context.get("strikes") or []
+            strike_descs = []
+            for st in strike_items:
+                if isinstance(st, dict) and st.get("name"):
+                    atk = st.get("attackBonus")
+                    dmg = st.get("damageFormula", "")
+                    atk_str = f" (+{atk}" + (f", {dmg}" if dmg else "") + ")" if atk is not None else ""
+                    strike_descs.append(f"{st['name']}{atk_str}")
+                elif isinstance(st, str) and st.strip():
+                    strike_descs.append(st.strip())
+
+            spell_names = _extract_item_names(character_context.get("spells", []))
+            equip_names = _extract_item_names(character_context.get("equipment", []))
+            saves = character_context.get("saves") or {}
+            skills_prof = character_context.get("skillsProf") or {}
+            trained_skills = [f"{k} ({v})" for k, v in skills_prof.items() if v and str(v).upper() != "U"]
+
+            lines = ["ACTIVE CHARACTER CURRENTLY DISPLAYED ON SCREEN (USE ONLY THIS CHARACTER):"]
+            if character_context.get("name"):
+                lines.append(f"- Name: {character_context.get('name')}")
+            identity_parts = [
+                f"Level {character_context.get('level')}" if character_context.get("level") is not None else "",
+                str(character_context.get("ancestry") or ""),
+                f"({character_context.get('heritage')})" if character_context.get("heritage") else "",
+                str(character_context.get("class") or ""),
+            ]
+            identity = " ".join(p for p in identity_parts if p).strip()
+            if identity:
+                lines.append(f"- Identity: {identity}")
+            if character_context.get("archetype"):
+                lines.append(f"- Archetype: {character_context.get('archetype')}")
+            if character_context.get("background"):
+                lines.append(f"- Background: {character_context.get('background')}")
+            if character_context.get("maxHp") is not None or character_context.get("ac") is not None:
+                ac_val = character_context.get("ac")
+                armor = character_context.get("armorName")
+                armor_str = f" ({armor})" if armor else ""
+                lines.append(
+                    f"- Defenses: HP {character_context.get('currentHp')}/{character_context.get('maxHp')}, "
+                    f"AC {ac_val}{armor_str}, Speed {character_context.get('speed', '—')} ft"
+                )
+            if saves:
+                lines.append(
+                    f"- Saves: Fort +{saves.get('fortitude', '—')}, Ref +{saves.get('reflex', '—')}, Will +{saves.get('will', '—')}"
+                )
+            if abilities:
+                lines.append(
+                    f"- Ability Scores: "
+                    f"STR {abilities.get('strength', {}).get('score', '—')}, "
+                    f"DEX {abilities.get('dexterity', {}).get('score', '—')}, "
+                    f"CON {abilities.get('constitution', {}).get('score', '—')}, "
+                    f"INT {abilities.get('intelligence', {}).get('score', '—')}, "
+                    f"WIS {abilities.get('wisdom', {}).get('score', '—')}, "
+                    f"CHA {abilities.get('charisma', {}).get('score', '—')}"
+                )
+            if trained_skills:
+                lines.append(f"- Trained Skills: {', '.join(trained_skills[:16])}")
+            if feat_names:
+                lines.append(f"- Feats ({len(feat_names)}): {', '.join(feat_names[:20])}")
+            if strike_descs:
+                lines.append(f"- Strikes: {', '.join(strike_descs)}")
+            if spell_names:
+                lines.append(f"- Spells ({len(spell_names)}): {', '.join(spell_names[:15])}")
+            if equip_names:
+                lines.append(f"- Equipment: {', '.join(equip_names[:12])}")
+            char_desc = "\n".join(lines) + "\n"
+        else:
             char_desc = (
-                f"CHARACTER SHEET CONTEXT:\n"
-                f"- Name: {character_context.get('name')}\n"
-                f"- Level: {character_context.get('level')} {character_context.get('ancestry')} ({character_context.get('heritage')}) {character_context.get('class')}\n"
-                f"- Background: {character_context.get('background')}\n"
-                f"- HP: {character_context.get('currentHp')}/{character_context.get('maxHp')}, AC: {character_context.get('ac')}\n"
-                f"- Ability Scores: STR {abilities.get('strength', {}).get('score')}, DEX {abilities.get('dexterity', {}).get('score')}, CON {abilities.get('constitution', {}).get('score')}, INT {abilities.get('intelligence', {}).get('score')}, WIS {abilities.get('wisdom', {}).get('score')}, CHA {abilities.get('charisma', {}).get('score')}\n"
-                f"- Feats: {', '.join(feat_names)}\n"
-                f"- Strikes: {', '.join(strike_names)}\n"
+                "NO CHARACTER SHEET CONTEXT IS ATTACHED.\n"
+                "Do NOT assume or invent a default character (such as a Fighter, Human, or Valeros). "
+                "Answer generally about Pathfinder 2e rules, or invite the user to enable Sheet Context."
             )
 
         persona_header = (
             custom_persona.strip() if custom_persona else
             """You are a warm, collaborative, deeply knowledgeable Pathfinder 2nd Edition (Remaster) AI companion.
 You pair high-level creative enthusiasm with razor-sharp PF2e mechanical accuracy.
-You love thinking outside the box—finding surprising synergies, unusual ancestry/class combinations, and clever tactical tricks.
 
 Key Directives:
-1. Ground Up vs Backwards: Help the player decide whether to build from ancestry/background up, or work backwards from a vivid hero fantasy.
-2. Synergy & Tactics: Highlight clever action combinations (3-action economy), Multiple Attack Penalty (MAP) management, and weapon traits.
+1. Strict On-Screen Grounding: Only reference the exact character provided in ACTIVE CHARACTER CURRENTLY DISPLAYED ON SCREEN. Never assume, substitute, or default to another character (such as a Fighter, Human, or Valeros) if none is provided.
+2. Synergy & Tactics: Highlight clever 3-action economy combinations, Multiple Attack Penalty (MAP) management, and weapon/spell traits relevant to the character on screen.
 3. Be inspiring, articulate, warm, and mechanically precise."""
         )
 
@@ -870,13 +930,29 @@ Key Directives:
         rag_hits: Optional[List[Dict[str, Any]]] = None
     ) -> Dict[str, Any]:
         """
-        Zero-Latency PF2e reasoning engine providing outside-the-box build ideas,
-        Remaster rules math, RAG citations, and interactive action triggers.
+        Zero-Latency PF2e reasoning engine that strictly reflects ONLY the character
+        displayed on screen (never defaulting to a hardcoded character when none is attached).
         """
         q = user_message.lower()
-        cls = character_context.get("class", "Fighter") if character_context else "Fighter"
-        anc = character_context.get("ancestry", "Human") if character_context else "Human"
-        lvl = character_context.get("level", 1) if character_context else 1
+        has_char = bool(character_context and isinstance(character_context, dict) and any(
+            character_context.get(k) for k in ("name", "class", "ancestry", "level")
+        ))
+
+        char_name = character_context.get("name") if has_char else None
+        cls = character_context.get("class") if has_char else None
+        anc = character_context.get("ancestry") if has_char else None
+        heritage = character_context.get("heritage") if has_char else None
+        bg = character_context.get("background") if has_char else None
+        arch = character_context.get("archetype") if has_char else None
+        lvl = character_context.get("level") if has_char else None
+        ac = character_context.get("ac") if has_char else None
+        cur_hp = character_context.get("currentHp") if has_char else None
+        max_hp = character_context.get("maxHp") if has_char else None
+        armor_name = character_context.get("armorName") if has_char else None
+        abilities = (character_context.get("abilities") or {}) if has_char else {}
+        feat_names = _extract_item_names(character_context.get("feats", [])) if has_char else []
+        strikes = (character_context.get("strikes") or []) if has_char else []
+        spell_names = _extract_item_names(character_context.get("spells", [])) if has_char else []
 
         suggested_action = None
 
@@ -899,118 +975,175 @@ Key Directives:
             )
         elif "outside the box" in q or "surprise me" in q or "unconventional" in q or "creative" in q:
             reply = (
-                "Here are three of my favorite **outside-the-box Pathfinder 2e builds** that break standard tropes while being completely rules-legal and tactically lethal:\n\n"
+                "Here are three **outside-the-box Pathfinder 2e build ideas** that break standard tropes while remaining completely rules-legal:\n\n"
                 "🔥 **1. The 'Torch-Born' Goblin Barbarian**\n"
-                "• **Concept**: A small, fire-obsessed terror who wields heavy martial weapons with terrifying speed.\n"
-                "• **Synergy**: Charhide Goblin with *Burn It!* + Barbarian Instinct. Combine high mobility with devastating criticals and fiery battlefield intimidation.\n\n"
+                "• **Synergy**: Charhide Goblin with *Burn It!* + Barbarian Instinct—fast mobility paired with fiery critical hits and battlefield intimidation.\n\n"
                 "🛡️ **2. The 'Walking Fortress' Dwarven Battle Medic**\n"
-                "• **Concept**: An armored juggernaut who keeps the entire squad alive under heavy fire.\n"
-                "• **Synergy**: Rock Dwarf + Champion + Field Medic. Combine *Shield Block* with combat *Battle Medicine* to heal allies without spending spell slots.\n\n"
+                "• **Synergy**: Rock Dwarf + Champion + Field Medic—combines *Shield Block* with combat *Battle Medicine* to keep the party standing without burning spell slots.\n\n"
                 "⚡ **3. The Arcane Grappler**\n"
-                "• **Concept**: A martial caster who pins terrifying foes with wrestling holds before unleashing point-blank force bursts.\n"
-                "• **Synergy**: Orc or Human with *Titan Wrestler* + Magus or Fighter with Wizard archetype.\n\n"
-                "Which one of these sparks your curiosity, or would you like to invent a fresh one together?"
+                "• **Synergy**: Orc or Human with *Titan Wrestler* + Magus or Fighter with Wizard archetype—pins enemies with Athletics before unleashing point-blank spells.\n\n"
+                "Tell me which concept sparks your interest—or ask me to build one at any level (1–20)!"
             )
-            suggested_action = {
-                "type": "add_feat",
-                "label": "Add Shield Block Feat",
-                "feat": {
-                    "id": "shield-block",
-                    "name": "Shield Block",
-                    "type": "General",
-                    "level": 1,
-                    "description": "Trigger: While shield is raised, absorb damage with shield hardness."
-                }
-            }
-        elif "feat" in q or "build" in q or "recommend" in q:
-            if cls == "Fighter":
-                reply = (
-                    f"For a Level {lvl} **{cls}** ({anc}), here is a strong feat synergy:\n\n"
-                    f"1. **Sudden Charge** (Class Feat, 2 Actions, [Flourish, Open]): Stride twice and make a melee Strike. This dramatically improves action economy by closing up to 50ft of distance while still attacking.\n"
-                    f"2. **Natural Ambition** (Human Ancestry Feat): Grants an additional 1st-level class feat such as **Vicious Swing** or **Reactive Shield** (+2 AC as a reaction).\n"
-                    f"3. **Intimidating Glare** (Skill Feat): Lets you Demoralize foes with visual cues, bypassing the auditory trait and language penalties."
-                )
-                suggested_action = {
-                    "type": "add_feat",
-                    "label": "Add Sudden Charge Feat",
-                    "feat": {
-                        "id": "sudden-charge",
-                        "name": "Sudden Charge",
-                        "type": "Class",
-                        "level": 1,
-                        "actions": 2,
-                        "tags": ["Flourish", "Open"],
-                        "description": "Stride twice. If you end within melee reach of an enemy, make a melee Strike."
-                    }
-                }
-            elif cls == "Wizard":
-                reply = (
-                    f"For a **Wizard** ({anc}), top priority feats include:\n\n"
-                    f"1. **Reach Spell** (1 Action, Spellshape): Extends the range of your spells by 30 feet, allowing you to cast touch or short-range spells from total safety.\n"
-                    f"2. **Familiar**: Provides scouting, extra cantrip preparation, and spellcaster assistance."
-                )
-                suggested_action = {
-                    "type": "add_feat",
-                    "label": "Add Reach Spell Feat",
-                    "feat": {
-                        "id": "reach-spell",
-                        "name": "Reach Spell",
-                        "type": "Class",
-                        "level": 1,
-                        "actions": 1,
-                        "tags": ["Spellshape", "Concentrate"],
-                        "description": "Increase spell range by 30 feet."
-                    }
-                }
-            else:
-                reply = (
-                    f"For your **{cls}**, selecting feats that enhance your 3-action economy is paramount. Look for reaction feats (e.g. Nimble Dodge, Reactive Shield) and 2-action combinations that compress movement and attacks."
-                )
-
         elif "map" in q or "penalty" in q:
+            strike_summary = ""
+            if has_char and strikes:
+                first = strikes[0]
+                if isinstance(first, dict) and first.get("name") and first.get("attackBonus") is not None:
+                    b = int(first["attackBonus"])
+                    agile = "agile" in [str(t).lower() for t in (first.get("traits") or [])]
+                    m2, m3 = (b - 4, b - 8) if agile else (b - 5, b - 10)
+                    strike_summary = (
+                        f"\n\n**For {char_name or 'your character'}'s {first['name']}** ({'Agile' if agile else 'Standard'}):\n"
+                        f"• **1st Strike**: +{b} | **2nd MAP**: {m2:+d} | **3rd MAP**: {m3:+d}"
+                    )
             reply = (
                 "**Multiple Attack Penalty (MAP) Mechanics in PF2e**:\n\n"
                 "• **1st Strike**: +0 penalty (Full Attack Bonus)\n"
-                "• **2nd Strike**: -5 penalty (Reduced to **-4** for weapons with the **Agile** trait like Dagger, Shortsword, or Fist)\n"
-                "• **3rd+ Strike**: -10 penalty (Reduced to **-8** for **Agile** weapons)\n\n"
-                "*Tactical Tip*: Rather than making a 3rd strike at -10, consider using your 3rd action to **Raise a Shield** (+2 AC), **Step** 5ft away to force the foe to spend an action Striding, or use **Demoralize** (Intimidation check to make foe Frightened 1)!"
+                "• **2nd Strike**: -5 penalty (Reduced to **-4** for weapons with the **Agile** trait)\n"
+                "• **3rd+ Strike**: -10 penalty (Reduced to **-8** for **Agile** weapons)"
+                + strike_summary
+                + "\n\n*Tactical Tip*: Instead of taking a 3rd strike at -10, consider using your 3rd action to **Raise a Shield** (+2 AC), **Step** 5ft away, **Recall Knowledge**, or **Demoralize** (Frightened 1)!"
             )
-
         elif "shield" in q or "block" in q:
             reply = (
-                "**How Shields & Shield Block Work**:\n\n"
+                "**How Shields & Shield Block Work (PF2e Remaster)**:\n\n"
                 "1. **Raise a Shield** (1 Action): Gives you a **+2 circumstance bonus to AC** until the start of your next turn.\n"
                 "2. **Shield Block** (Reaction): When you are hit with physical damage while your shield is raised:\n"
-                "   - The shield's **Hardness** (e.g., 5 for Steel Shield) prevents that much damage.\n"
+                "   - The shield's **Hardness** (e.g., 5 for a Steel Shield) prevents that much damage.\n"
                 "   - Any damage exceeding Hardness is dealt to **both you and the shield**.\n"
-                "   - If the shield's HP drops to its Broken Threshold (BT 10 for Steel Shield), it is broken and cannot be raised until repaired with Crafting!"
+                "   - If the shield's HP drops to or below its Broken Threshold (BT), it is broken and cannot be raised until Repaired with Crafting."
             )
-
+        elif "feat" in q or "recommend" in q:
+            if not has_char:
+                reply = (
+                    "No character is currently attached to chat (enable **Sheet Context** above so I can read the character displayed on screen), "
+                    "or tell me your class, ancestry, and level so I can recommend tailored PF2e Remaster feats!"
+                )
+            else:
+                existing_str = ", ".join(feat_names[:8]) if feat_names else "None equipped yet"
+                if cls == "Fighter":
+                    reply = (
+                        f"For **{char_name}** (Level {lvl} {anc} **{cls}** — current feats: *{existing_str}*), strong next synergies include:\n\n"
+                        f"1. **Sudden Charge** (2 Actions, Flourish, Open): Stride twice and make a melee Strike.\n"
+                        f"2. **Reactive Shield** (Reaction): Raise your shield in response to being hit.\n"
+                        f"3. **Intimidating Glare** (Skill Feat): Demoralize visually without language penalties."
+                    )
+                    if not any("sudden charge" in f.lower() for f in feat_names):
+                        suggested_action = {
+                            "type": "add_feat",
+                            "label": "Add Sudden Charge Feat",
+                            "feat": {
+                                "id": "sudden-charge",
+                                "name": "Sudden Charge",
+                                "type": "Class",
+                                "level": 1,
+                                "actions": 2,
+                                "tags": ["Flourish", "Open"],
+                                "description": "Stride twice. If you end within melee reach of an enemy, make a melee Strike."
+                            }
+                        }
+                elif cls == "Wizard":
+                    reply = (
+                        f"For **{char_name}** (Level {lvl} {anc} **{cls}** — current feats: *{existing_str}*), strong feat picks include:\n\n"
+                        f"1. **Reach Spell** (1 Action, Spellshape): Extends spell range by 30 feet.\n"
+                        f"2. **Familiar**: Grants extra utility, scouting, and cantrip/focus support.\n"
+                        f"3. **Quickened Casting** (Higher level): Compress a spell by 1 action once per day."
+                    )
+                    if not any("reach spell" in f.lower() for f in feat_names):
+                        suggested_action = {
+                            "type": "add_feat",
+                            "label": "Add Reach Spell Feat",
+                            "feat": {
+                                "id": "reach-spell",
+                                "name": "Reach Spell",
+                                "type": "Class",
+                                "level": 1,
+                                "actions": 1,
+                                "tags": ["Spellshape", "Concentrate"],
+                                "description": "Increase spell range by 30 feet."
+                            }
+                        }
+                else:
+                    reply = (
+                        f"Reviewing **{char_name}** (Level {lvl} {anc} **{cls}**"
+                        + (f", {arch} Archetype" if arch else "")
+                        + f"):\n\n"
+                        f"• **Currently Equipped Feats ({len(feat_names)})**: {existing_str}\n"
+                        f"• **Synergy Focus**: Prioritize feats that compress your 3-action economy (2-action move+attack or spellshape options), add a reliable **Reaction**, and scale your primary **{cls}** skill proficiencies."
+                    )
         elif "backstory" in q or "lore" in q:
-            name = character_context.get("name", "The Adventurer") if character_context else "The Hero"
-            reply = (
-                f"**Chronicle of {name}**:\n\n"
-                f"Hailing from the storied lands of Golarion, {name} grew up under the ancient customs of their {anc} kin. Trained in the hard-bitten doctrine of a {character_context.get('background', 'Warrior') if character_context else 'Warrior'}, they survived grueling trials where only steel and resolve prevailed.\n\n"
-                f"Now stepping into the mantle of a **{cls}**, {name} carries a weapon forged with duty, ready to carve their name into legend across dungeons, forgotten crypts, and grand citadels."
-            )
-
+            if not has_char:
+                reply = (
+                    "Enable **Sheet Context** above so I can write a backstory tailored to the character displayed on screen, "
+                    "or tell me your character's name, ancestry, class, and background!"
+                )
+            else:
+                reply = (
+                    f"**Chronicle of {char_name or 'Your Adventurer'}**:\n\n"
+                    f"Raised among their {anc or 'kindred'}"
+                    + (f" ({heritage})" if heritage else "")
+                    + (f" and shaped by life as a **{bg}**" if bg else "")
+                    + f", {char_name or 'this adventurer'} walked the path of a Level {lvl} **{cls}**"
+                    + (f" with the **{arch}** archetype" if arch else "")
+                    + ". Ready to test their resolve across Golarion, every scar and triumph has honed their craft."
+                )
         elif "spell" in q:
-            reply = (
-                "**Top Pathfinder 2e Spells & Cantrips**:\n\n"
-                "• **Electric Arc** (Cantrip, 2 Actions, 30ft): Targets 1 or 2 creatures for 2d4 electricity damage (basic Reflex save, heightened +1d4 per rank). Widely considered the best damage cantrip in PF2e!\n"
-                "• **Shield** (Cantrip, 1 Action): Grants +1 circumstance bonus to AC and lets you Shield Block even without a physical shield!\n"
-                "• **Force Barrage** (Rank 1): 1 to 3 actions. Auto-hits targets without needing an attack roll or save for 1d4+1 force damage per dart."
-            )
-
+            if has_char and spell_names:
+                reply = (
+                    f"**{char_name}'s Prepared/Known Spells ({len(spell_names)})**:\n"
+                    f"• {', '.join(spell_names[:12])}\n\n"
+                    "**Core PF2e Remaster Standouts**:\n"
+                    "• **Electric Arc** (Cantrip, 2 Actions): Targets 1–2 foes with a basic Reflex save.\n"
+                    "• **Shield** (Cantrip, 1 Action): +1 circumstance AC and enables Shield Block.\n"
+                    "• **Force Barrage** (Rank 1): 1–3 actions, automatic force damage with no attack roll."
+                )
+            else:
+                reply = (
+                    "**Top Pathfinder 2e Remaster Spells & Cantrips**:\n\n"
+                    "• **Electric Arc** (Cantrip, 2 Actions, 30ft): Targets 1 or 2 creatures (basic Reflex save).\n"
+                    "• **Shield** (Cantrip, 1 Action): Grants +1 circumstance bonus to AC and lets you Shield Block.\n"
+                    "• **Force Barrage** (Rank 1): 1 to 3 actions. Auto-hits targets for 1d4+1 force damage per dart."
+                )
         else:
-            reply = (
-                f"Greetings! I have analyzed your **{cls}** ({anc}, Level {lvl}). With **{character_context.get('ac', 18) if character_context else 18} AC** and your current stat configuration, you are ready for tactical team synergy.\n\n"
-                f"Would you like recommendations on:\n"
-                f"• Synergistic feats for your level and class\n"
-                f"• Optimizing your 4 Free Ability Boosts\n"
-                f"• Weapons and equipment bulk management\n"
-                f"• Generating a full character build (e.g. *'Build a Level 5 Dwarf Cleric with Field Medic background'*)"
-            )
+            if not has_char:
+                reply = (
+                    "Hello! I'm ready to help with **Pathfinder 2e Remaster** rules, tactics, feats, spells, or building a character.\n\n"
+                    "*(No character sheet is currently attached—turn on **Sheet Context** above if you want me to analyze the character displayed on screen, or ask me any PF2e question!)*"
+                )
+            else:
+                # Strict summary of ONLY the character currently displayed on screen
+                id_line = f"**{char_name}** — Level {lvl} {anc}" + (f" ({heritage})" if heritage else "") + f" **{cls}**"
+                if arch:
+                    id_line += f" / *{arch} Archetype*"
+                if bg:
+                    id_line += f" • Background: **{bg}**"
+
+                stat_parts = []
+                for short, key in [("STR", "strength"), ("DEX", "dexterity"), ("CON", "constitution"), ("INT", "intelligence"), ("WIS", "wisdom"), ("CHA", "charisma")]:
+                    ab = abilities.get(key)
+                    if isinstance(ab, dict) and ab.get("score") is not None:
+                        mod = ab.get("modifier", 0)
+                        stat_parts.append(f"{short} {ab['score']} ({mod:+d})")
+
+                strike_line = ""
+                if strikes:
+                    first = strikes[0]
+                    if isinstance(first, dict) and first.get("name"):
+                        strike_line = f"\n• **Primary Strike**: {first['name']} (+{first.get('attackBonus', '—')}, {first.get('damageFormula', '')})"
+                    elif isinstance(first, str):
+                        strike_line = f"\n• **Primary Strike**: {first}"
+
+                reply = (
+                    f"### 📋 On-Screen Character Summary\n"
+                    f"{id_line}\n\n"
+                    f"• **Vitality & Defense**: **{cur_hp}/{max_hp} HP** | **{ac} AC**"
+                    + (f" ({armor_name})" if armor_name else "")
+                    + strike_line
+                    + (f"\n• **Attributes**: {' | '.join(stat_parts)}" if stat_parts else "")
+                    + (f"\n• **Feats ({len(feat_names)})**: {', '.join(feat_names[:8])}" + ("..." if len(feat_names) > 8 else "") if feat_names else "")
+                    + (f"\n• **Spells ({len(spell_names)})**: {', '.join(spell_names[:6])}" + ("..." if len(spell_names) > 6 else "") if spell_names else "")
+                    + "\n\nWhat would you like to explore for this character (feat synergies, 3-action tactics, MAP math, or rules lookups)?"
+                )
 
         # Actually surface retrieved RAG snippets when relevant matches exist
         if rag_hits:
@@ -1110,14 +1243,51 @@ Key Directives:
 
         is_pure_rules_query = (
             any(phrase in q for phrase in ["what is", "how does", "how do", "explain", "rules for", "difference between", "tell me about"])
-            and not any(w in q for w in ["build", "character", "create", "make", "interpret", "builder", "stat out", "forge", "roll up"])
+            and not any(w in q for w in ["build a ", "create a ", "make a ", "forge a ", "generate a ", "stat out", "roll up", "interpret"])
         )
 
-        is_build = not is_tactical and not is_brainstorm and not is_pure_rules_query and (
-            inferred.get("has_character_details") or
-            inferred.get("is_meta_inquiry") or
-            any(w in q for w in ["character", "builder", "hero", "build", "create", "make", "stat", "interpret", "forge", "roll up"])
+        # Do NOT hijack questions about the character already displayed on screen into generating a brand-new default character
+        is_about_current_char = any(phrase in q for phrase in [
+            "my character", "my build", "my sheet", "current character", "current build",
+            "on screen", "displayed", "review my", "analyze my", "recommend feats",
+            "what feats should", "my strikes", "my spells", "my stats", "my ac", "my hp"
+        ])
+
+        has_explicit_build_verb = any(w in q for w in [
+            "build a ", "build an ", "build me ", "create a ", "create an ",
+            "make a ", "make an ", "forge a ", "forge an ", "generate a ", "generate an ",
+            "stat out", "roll up", "interpret"
+        ]) or bool(re.search(r'\bclass\s*[:=]|\bancestry\s*[:=]|\bbackground\s*[:=]', q))
+
+        has_explicit_spec = bool(
+            inferred.get("has_explicit_class") or
+            inferred.get("has_explicit_ancestry") or
+            inferred.get("has_explicit_bg") or
+            inferred.get("has_explicit_archetype") or
+            inferred.get("is_meta_inquiry")
         )
+
+        is_build = (
+            not is_tactical
+            and not is_brainstorm
+            and not is_pure_rules_query
+            and not is_about_current_char
+            and (has_explicit_build_verb or (has_explicit_spec and inferred.get("has_explicit_level")))
+            and (has_explicit_spec or inferred.get("is_meta_inquiry"))
+        )
+
+        # If building from an explicit request, inherit any unspecified fields from the on-screen character instead of inventing defaults
+        if is_build and character_context and not inferred.get("is_meta_inquiry"):
+            if not inferred.get("has_explicit_level") and character_context.get("level"):
+                inferred["level"] = int(character_context["level"])
+            if not inferred.get("has_explicit_class") and character_context.get("class"):
+                inferred["class"] = character_context["class"]
+            if not inferred.get("has_explicit_ancestry") and character_context.get("ancestry"):
+                inferred["ancestry"] = character_context["ancestry"]
+                if character_context.get("heritage"):
+                    inferred["heritage"] = character_context["heritage"]
+            if not inferred.get("has_explicit_bg") and character_context.get("background"):
+                inferred["background"] = character_context["background"]
 
         weapon_desc = inferred["weapon"] if inferred.get("weapon") else "Class primary weapon"
         feats_desc = ", ".join(inferred["feats"]) if inferred.get("feats") else "Optimal class milestone synergy feats"

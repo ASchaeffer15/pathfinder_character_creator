@@ -106,6 +106,28 @@ def run_tests():
             assert chat_res.status_code == 200
             assert 'Hardness' in chat_res.json()['reply']
 
+            # 10. Chat must NOT default to a character when character_context is None
+            no_char = client.post('/api/chat', json={'message': 'Hello!', 'character_context': None})
+            assert no_char.status_code == 200
+            no_char_reply = no_char.json()['reply']
+            assert 'Fighter' not in no_char_reply and 'Valeros' not in no_char_reply, no_char_reply
+
+            # 11. Chat must strictly reflect ONLY the character displayed on screen (no hijacking into new Fighter build)
+            on_screen = client.post('/api/chat', json={
+                'message': 'Review my current character on screen',
+                'character_context': {
+                    'name': 'Kitsune Tinker', 'level': 7, 'ancestry': 'Kitsune',
+                    'heritage': 'Empty Sky Kitsune', 'class': 'Inventor',
+                    'background': 'Tinker', 'ac': 25, 'currentHp': 82, 'maxHp': 82,
+                    'feats': [{'name': 'Overdrive'}],
+                    'strikes': [{'name': 'Bow Staff', 'attackBonus': 16, 'damageFormula': '2d6+4 P', 'traits': []}]
+                }
+            })
+            assert on_screen.status_code == 200
+            on_screen_data = on_screen.json()
+            assert 'Kitsune Tinker' in on_screen_data['reply'] and 'Inventor' in on_screen_data['reply'], on_screen_data['reply']
+            assert on_screen_data.get('suggested_action') is None, on_screen_data
+
             print("[+] All API & security assertions PASSED!")
         finally:
             feat_excel_service.CUSTOM_FEATS_FILE = orig_custom_file
