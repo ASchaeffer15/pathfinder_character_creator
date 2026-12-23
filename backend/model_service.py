@@ -40,6 +40,53 @@ PATHFINDER_SPECIALIST_REPO = "mradermacher/PathfinderAI-GGUF"
 PATHFINDER_SPECIALIST_GGUF = "PathfinderAI.Q4_K_M.gguf"
 
 DATA_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data"))
+DEFAULT_MODELS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "models"))
+
+
+def _resolve_initial_storage_dir() -> str:
+    """Reads configured model storage dir BEFORE importing huggingface_hub/transformers."""
+    storage_dir = DEFAULT_MODELS_DIR
+    for cfg_candidate in (
+        os.path.join(DATA_DIR, "storage_config.json"),
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "storage_config.json")),
+    ):
+        if os.path.exists(cfg_candidate):
+            try:
+                with open(cfg_candidate, "r", encoding="utf-8") as f:
+                    cfg = json.load(f)
+                    if cfg.get("storage_dir"):
+                        storage_dir = os.path.abspath(cfg["storage_dir"])
+                        break
+            except Exception:
+                pass
+    return storage_dir
+
+
+def _configure_hf_env(storage_dir: str) -> None:
+    """Pins ALL Hugging Face cache paths (hub + xet) to storage_dir so C: is never used."""
+    storage_dir = os.path.abspath(storage_dir)
+    os.makedirs(storage_dir, exist_ok=True)
+    xet_dir = os.path.join(storage_dir, "xet")
+    os.makedirs(xet_dir, exist_ok=True)
+
+    os.environ["HF_HOME"] = storage_dir
+    os.environ["HF_HUB_CACHE"] = storage_dir
+    os.environ["HF_XET_CACHE"] = xet_dir
+    os.environ["HUGGINGFACE_HUB_CACHE"] = storage_dir
+    os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
+
+    # Also update already-imported huggingface_hub constants if the module was loaded earlier
+    hc = sys.modules.get("huggingface_hub.constants")
+    if hc is not None:
+        hc.HF_HOME = storage_dir
+        hc.HF_HUB_CACHE = storage_dir
+        hc.HUGGINGFACE_HUB_CACHE = storage_dir
+        if hasattr(hc, "HF_XET_CACHE"):
+            hc.HF_XET_CACHE = xet_dir
+
+
+# Configure HF cache env immediately at module load, BEFORE any HF/Transformers import
+_configure_hf_env(_resolve_initial_storage_dir())
 
 
 def _extract_item_names(items: Any) -> List[str]:
@@ -124,11 +171,9 @@ class DualModelService:
         self.verification_info = None
 
     def _apply_storage_dir(self, path: str):
-        """Points HuggingFace cache directories to the configured storage location."""
+        """Points ALL HuggingFace cache directories (hub + xet) to the configured storage location."""
         self.storage_dir = os.path.abspath(path)
-        os.makedirs(self.storage_dir, exist_ok=True)
-        os.environ["HF_HOME"] = self.storage_dir
-        os.environ["HF_HUB_CACHE"] = os.path.join(self.storage_dir, "hub")
+        _configure_hf_env(self.storage_dir)
 
     def set_storage_dir(self, new_dir: str) -> Dict[str, Any]:
         """Sets and persists a custom storage directory for model weights and caches."""

@@ -16,6 +16,18 @@ if sys.platform == "win32":
     except Exception:
         pass
 
+# Pin Hugging Face caches (HF_HOME, HF_HUB_CACHE, HF_XET_CACHE) to the project's models/ dir
+# BEFORE uvicorn or any ML library imports huggingface_hub, preventing writes to C:\Users\<user>\.cache
+_root_dir = os.path.dirname(os.path.abspath(__file__))
+_default_models_dir = os.path.join(_root_dir, "models")
+if not os.environ.get("HF_HOME"):
+    os.makedirs(_default_models_dir, exist_ok=True)
+    os.environ["HF_HOME"] = _default_models_dir
+    os.environ["HF_HUB_CACHE"] = _default_models_dir
+    os.environ["HUGGINGFACE_HUB_CACHE"] = _default_models_dir
+    os.environ["HF_XET_CACHE"] = os.path.join(_default_models_dir, "xet")
+    os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
+
 
 def verify_security():
     """Verifies pip packages for security vulnerabilities before starting."""
