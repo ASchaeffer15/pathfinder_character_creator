@@ -33,7 +33,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 ; Copy project files excluding git, caches, virtualenvs, local model weights, and raw scraper dumps
-Source: "..\\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".git\*,.github\*,venv\*,.venv\*,__pycache__\*,*.pyc,node_modules\*,frontend\node_modules\*,models\*,aon_scraper\raw\*,aon_scraper\sorted\*,aon_scraper\parsed\*,data\srd_vault\*,data\pfsrd2_cache\*,data\hf_token.json,dist_installer\*,*.gguf,*.bin,*.safetensors,*.tmp,*.log"
+Source: "..\\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: ".git\*,.github\*,venv\*,.venv\*,__pycache__\*,*.pyc,node_modules\*,frontend\node_modules\*,models\*,aon_scraper\raw\*,aon_scraper\sorted\*,aon_scraper\parsed\*,data\srd_vault\*,data\pfsrd2_cache\*,data\hf_token.json,data\compute_config.json,dist_installer\*,*.gguf,*.bin,*.safetensors,*.tmp,*.log"
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\installer\app.ico"

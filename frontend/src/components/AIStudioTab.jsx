@@ -5,8 +5,9 @@ import {
   FileSpreadsheet, Download, Plus, Check, Layers, HelpCircle, BookOpen,
   FolderOpen, ShieldCheck, Save, KeyRound, ExternalLink
 } from 'lucide-react';
+import ModelProgressWidget from './ModelProgressWidget';
 
-export default function AIStudioTab({ character, onUpdateCharacter }) {
+export default function AIStudioTab({ character, onUpdateCharacter, onModelStatusUpdate }) {
   const [modelStatus, setModelStatus] = useState(null);
   const [selectedRepo, setSelectedRepo] = useState('bartowski/Llama-3.2-3B-Instruct-GGUF');
   const [selectedQuant, setSelectedQuant] = useState('Llama-3.2-3B-Instruct-Q4_K_M.gguf');
@@ -23,6 +24,10 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
   const [hfTokenInput, setHfTokenInput] = useState('');
   const [savingHfToken, setSavingHfToken] = useState(false);
   const [hfTokenMsg, setHfTokenMsg] = useState(null);
+
+  // CPU / GPU Compute Mode Toggle
+  const [switchingCompute, setSwitchingCompute] = useState(false);
+  const [computeMsg, setComputeMsg] = useState(null);
 
   // Custom Feats Excel States
   const [customFeats, setCustomFeats] = useState([]);
@@ -49,14 +54,20 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
 
-  // Fetch status & data on mount
+  const isModelLoading = Boolean(modelStatus?.loading);
+
+  // Fetch initial documents & custom feats once on mount
   useEffect(() => {
-    fetchModelStatus();
     fetchDocuments();
     fetchCustomFeats();
-    const interval = setInterval(fetchModelStatus, 5000);
-    return () => clearInterval(interval);
   }, []);
+
+  // Poll live model status faster (1s) while a model is loading, else every 5s
+  useEffect(() => {
+    fetchModelStatus();
+    const interval = setInterval(fetchModelStatus, isModelLoading ? 1000 : 5000);
+    return () => clearInterval(interval);
+  }, [isModelLoading]);
 
   const fetchModelStatus = async () => {
     try {
@@ -64,6 +75,7 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
       if (res.ok) {
         const data = await res.json();
         setModelStatus(data);
+        if (onModelStatusUpdate) onModelStatusUpdate(data);
         if (data.storage_dir && !storageDir) {
           setStorageDir(data.storage_dir);
         }
@@ -216,13 +228,14 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
       if (res.ok) {
         const data = await res.json();
         setModelStatus(data.status);
+        if (onModelStatusUpdate && data.status) onModelStatusUpdate(data.status);
         setLoadNotice(data.status?.status_message || 'Model loading initiated in background!');
       }
     } catch {
       setLoadNotice('Could not reach backend to load model.');
     } finally {
       setLoadingModel(false);
-      setTimeout(fetchModelStatus, 2000);
+      setTimeout(fetchModelStatus, 800);
     }
   };
 
@@ -237,6 +250,7 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
       if (res.ok) {
         const data = await res.json();
         setModelStatus(data.status);
+        if (onModelStatusUpdate && data.status) onModelStatusUpdate(data.status);
         setLoadNotice(data.status?.status_message || 'Model successfully offloaded. Zero-Latency Rules Engine active.');
       }
     } catch {
@@ -314,6 +328,32 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
       setHfTokenMsg({ type: 'error', text: err.message });
     } finally {
       setSavingHfToken(false);
+    }
+  };
+
+  const handleSwitchComputeMode = async (targetMode) => {
+    setSwitchingCompute(true);
+    setComputeMsg(null);
+    try {
+      const res = await fetch('/api/model/compute-mode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: targetMode })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        if (data.system_status) {
+          setModelStatus(data.system_status);
+          if (onModelStatusUpdate) onModelStatusUpdate(data.system_status);
+        }
+        setComputeMsg({ type: 'success', text: data.message || `Switched to ${targetMode.toUpperCase()} mode.` });
+      } else {
+        setComputeMsg({ type: 'error', text: data.detail || `Could not switch to ${targetMode.toUpperCase()} mode.` });
+      }
+    } catch (err) {
+      setComputeMsg({ type: 'error', text: err.message });
+    } finally {
+      setSwitchingCompute(false);
     }
   };
 
@@ -942,13 +982,97 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
                 <span>Zero-Latency Rules Engine (Offloaded)</span>
               </span>
             )}
-            <span className="pb-pill-tag" style={{ color: '#10b981', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981' }} />
-              {modelStatus?.cuda_available ? `CUDA (${modelStatus.gpu_device || 'GPU'})` : 'CPU Mode'}
-            </span>
+            {/* CPU / GPU Compute Mode Toggle Button */}
+            <div
+              role="group"
+              aria-label="Compute Mode Toggle"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                background: 'rgba(15, 23, 42, 0.85)',
+                border: '1px solid var(--border-medium)',
+                borderRadius: '999px',
+                padding: '2px',
+                gap: 2
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => handleSwitchComputeMode('cpu')}
+                disabled={switchingCompute || modelStatus?.loading}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '0.24rem 0.65rem',
+                  borderRadius: '999px',
+                  fontSize: '0.73rem',
+                  fontWeight: 700,
+                  border: 'none',
+                  cursor: switchingCompute || modelStatus?.loading ? 'not-allowed' : 'pointer',
+                  background: !modelStatus?.cuda_available
+                    ? 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)'
+                    : 'transparent',
+                  color: !modelStatus?.cuda_available ? '#ffffff' : '#94a3b8',
+                  transition: 'all 0.15s ease'
+                }}
+                title="Run local models on CPU (keeps GPU VRAM free)"
+              >
+                <span style={{ width: 6, height: 6, borderRadius: '50%', background: !modelStatus?.cuda_available ? '#7dd3fc' : '#475569' }} />
+                <span>CPU Mode</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchComputeMode('gpu')}
+                disabled={switchingCompute || modelStatus?.loading}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  padding: '0.24rem 0.65rem',
+                  borderRadius: '999px',
+                  fontSize: '0.73rem',
+                  fontWeight: 700,
+                  border: 'none',
+                  cursor: switchingCompute || modelStatus?.loading ? 'not-allowed' : 'pointer',
+                  background: modelStatus?.cuda_available
+                    ? 'linear-gradient(135deg, #059669 0%, #047857 100%)'
+                    : 'transparent',
+                  color: modelStatus?.cuda_available ? '#ffffff' : '#94a3b8',
+                  transition: 'all 0.15s ease'
+                }}
+                title={
+                  modelStatus?.cuda_hardware_available
+                    ? `Switch to CUDA GPU (${modelStatus.gpu_hardware_name || 'GPU'})`
+                    : 'Switch to CUDA GPU Mode (requires CUDA PyTorch & GPU passthrough in Docker)'
+                }
+              >
+                <span style={{ width: 6, height: 6, borderRadius: '50%', background: modelStatus?.cuda_available ? '#4ade80' : modelStatus?.cuda_hardware_available ? '#fbbf24' : '#475569' }} />
+                <span>{modelStatus?.cuda_available ? `GPU (${modelStatus.gpu_device || 'CUDA'})` : 'GPU Mode'}</span>
+              </button>
+            </div>
           </div>
         </div>
         <div className="pb-card-body">
+          {computeMsg && (
+            <div style={{
+              marginBottom: '0.85rem',
+              padding: '0.55rem 0.85rem',
+              borderRadius: '6px',
+              fontSize: '0.77rem',
+              lineHeight: 1.45,
+              color: computeMsg.type === 'success' ? '#bbf7d0' : '#fecaca',
+              background: computeMsg.type === 'success' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+              border: `1px solid ${computeMsg.type === 'success' ? 'rgba(16, 185, 129, 0.35)' : 'rgba(239, 68, 68, 0.35)'}`,
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: 8
+            }}>
+              {computeMsg.type === 'success' ? <CheckCircle2 size={15} style={{ flexShrink: 0, marginTop: 2 }} /> : <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: 2 }} />}
+              <span>{computeMsg.text}</span>
+            </div>
+          )}
+
           {/* Hardware Telemetry Banner */}
           <div style={{ 
             display: 'grid', 
@@ -1270,10 +1394,10 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
                   }}
                   title="Verify file integrity and load model onto local device"
                 >
-                  {loadingModel && !modelStatus?.is_model_loaded ? (
+                  {(loadingModel || modelStatus?.loading) ? (
                     <>
-                      <RefreshCw size={14} className="animate-spin" />
-                      <span>Loading...</span>
+                      <RefreshCw size={14} className="pb-spin" />
+                      <span>Loading ({modelStatus?.load_progress?.percent ?? 0}%)...</span>
                     </>
                   ) : (
                     <>
@@ -1310,6 +1434,9 @@ export default function AIStudioTab({ character, onUpdateCharacter }) {
               </div>
             </div>
           </div>
+
+          {/* Live Model Loading & Ready Progress Widget */}
+          <ModelProgressWidget modelStatus={modelStatus} variant="inline" />
 
           {/* Pre-Download & Cache Verification Banner */}
           {modelStatus?.verification_info && (

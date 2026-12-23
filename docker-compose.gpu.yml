@@ -1,0 +1,15 @@
+# Optional NVIDIA GPU passthrough override for Docker Compose
+# Usage:
+#   Linux / macOS / bash:
+#     INSTALL_AI=true docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
+#   Windows PowerShell:
+#     $env:INSTALL_AI = "true"; docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build
+services:
+  pathfinder-ai:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

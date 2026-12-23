@@ -4,6 +4,7 @@ aon_scraper/
 data/srd_vault/
 data/pfsrd2_cache/
 data/hf_token.json
+data/compute_config.json
 data/knowledge_vectors.json
 data/pathbuildertest.json
 frontend/node_modules/

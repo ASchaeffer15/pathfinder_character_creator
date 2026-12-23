@@ -1098,3 +1098,68 @@ input:focus, select:focus, textarea:focus {
   justify-content: flex-end;
   gap: 0.5rem;
 }
+
+/* Model Loading Progress Widget */
+.pb-model-progress-floating {
+  position: fixed;
+  left: 1.25rem;
+  bottom: 1.25rem;
+  width: 390px;
+  max-width: calc(100vw - 2.5rem);
+  z-index: 90;
+  border-radius: 10px;
+  padding: 0.85rem 1rem;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(8px);
+}
+
+.pb-model-progress-track {
+  width: 100%;
+  height: 9px;
+  background: rgba(15, 23, 42, 0.85);
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.pb-model-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.4s ease;
+  position: relative;
+}
+
+.pb-model-progress-fill.indeterminate::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.35) 50%,
+    transparent 100%
+  );
+  animation: pb-progress-shimmer 1.3s ease-in-out infinite;
+}
+
+@keyframes pb-progress-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.pb-spin {
+  animation: pb-spin-kf 1s linear infinite;
+}
+
+@keyframes pb-spin-kf {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}

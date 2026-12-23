@@ -14,6 +14,7 @@ import DiceModal from './components/DiceModal';
 import Footer from './components/Footer';
 import ShepherdTour from './components/ShepherdTour';
 import ErrorBoundary from './components/ErrorBoundary';
+import ModelProgressWidget from './components/ModelProgressWidget';
 import { parsePathbuilderJson } from './utils/pathbuilderAdapter';
 
 const initialCharacter = {
@@ -163,11 +164,14 @@ export default function App() {
     }
   };
 
+  const isModelLoading = Boolean(modelStatus?.loading);
+
   useEffect(() => {
     fetchModelStatus();
-    const interval = setInterval(fetchModelStatus, 3000);
+    const intervalMs = isModelLoading ? 1000 : 3000;
+    const interval = setInterval(fetchModelStatus, intervalMs);
     return () => clearInterval(interval);
-  }, []);
+  }, [isModelLoading]);
 
   // Sync tab changes to URL so user never loses their place on reload
   const handleSelectTab = (tab) => {
@@ -403,6 +407,7 @@ export default function App() {
             <AIStudioTab 
               character={character} 
               onUpdateCharacter={handleUpdateCharacter}
+              onModelStatusUpdate={setModelStatus}
             />
           )}
 
@@ -428,6 +433,15 @@ export default function App() {
         onRollDice={handleRollDice}
         lastRoll={lastDiceBanner}
       />
+
+      {/* Floating Model Loading / Ready Progress Widget (visible on all other tabs) */}
+      {activeTab !== 'ai-studio' && (
+        <ModelProgressWidget
+          modelStatus={modelStatus}
+          variant="floating"
+          onOpenStudio={() => handleSelectTab('ai-studio')}
+        />
+      )}
 
       {/* Interactive Shepherd Tour with Browser Cache Disable */}
       <ShepherdTour

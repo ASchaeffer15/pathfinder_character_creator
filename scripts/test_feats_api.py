@@ -22,6 +22,12 @@ def run_tests():
     orig_hf_username = model_service._hf_username
     orig_hf_source = model_service._hf_token_source
     orig_hf_env = os.environ.get("HF_TOKEN")
+    orig_compute_path = model_service.compute_config_path
+    orig_compute_pref = model_service.compute_preference
+    orig_cuda_hw = model_service.cuda_hardware_available
+    orig_gpu_hw_name = model_service.gpu_hardware_name
+    orig_cuda_avail = model_service.cuda_available
+    orig_device_name = model_service.device_name
 
     with tempfile.TemporaryDirectory() as tmpdir:
         try:
@@ -29,6 +35,7 @@ def run_tests():
             feat_excel_service.TEMPLATE_PATH = os.path.join(tmpdir, "Pathfinder_2e_Feats_Template.xlsx")
             knowledge_service.store_file = os.path.join(tmpdir, "knowledge_vectors.json")
             model_service.hf_token_path = os.path.join(tmpdir, "hf_token.json")
+            model_service.compute_config_path = os.path.join(tmpdir, "compute_config.json")
             model_service._hf_token = None
             model_service._hf_username = None
             model_service._hf_token_source = None
@@ -43,7 +50,11 @@ def run_tests():
 
             status = client.get('/api/model/status')
             assert status.status_code == 200
-            assert 'storage_dir' in status.json()
+            status_json = status.json()
+            assert 'storage_dir' in status_json
+            assert 'load_progress' in status_json
+            assert status_json['load_progress']['stage'] in ('idle', 'verifying', 'downloading', 'initializing', 'ready', 'error')
+            assert isinstance(status_json['load_progress']['percent'], int)
 
             # 2. Template Download
             res = client.get('/api/feats/template')
@@ -167,6 +178,19 @@ def run_tests():
             assert del_tok.json()['hf_token_configured'] is False
             assert not os.path.exists(model_service.hf_token_path)
 
+            # 13. CPU / GPU compute mode toggle endpoint
+            bad_mode = client.post('/api/model/compute-mode', json={'mode': 'tpu'})
+            assert bad_mode.status_code == 400
+
+            cpu_mode = client.post('/api/model/compute-mode', json={'mode': 'cpu'})
+            assert cpu_mode.status_code == 200, cpu_mode.text
+            assert cpu_mode.json()['compute_mode'] == 'cpu'
+            assert cpu_mode.json()['system_status']['cuda_available'] is False
+
+            if not model_service.cuda_hardware_available:
+                no_gpu = client.post('/api/model/compute-mode', json={'mode': 'gpu'})
+                assert no_gpu.status_code == 400
+
             print("[+] All API & security assertions PASSED!")
         finally:
             feat_excel_service.CUSTOM_FEATS_FILE = orig_custom_file
@@ -178,6 +202,12 @@ def run_tests():
             model_service._hf_token = orig_hf_token
             model_service._hf_username = orig_hf_username
             model_service._hf_token_source = orig_hf_source
+            model_service.compute_config_path = orig_compute_path
+            model_service.compute_preference = orig_compute_pref
+            model_service.cuda_hardware_available = orig_cuda_hw
+            model_service.gpu_hardware_name = orig_gpu_hw_name
+            model_service.cuda_available = orig_cuda_avail
+            model_service.device_name = orig_device_name
             if orig_hf_env is None:
                 os.environ.pop("HF_TOKEN", None)
             else:

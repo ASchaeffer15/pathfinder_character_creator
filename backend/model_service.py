@@ -9,12 +9,14 @@ Hugging Face Transformers + PyTorch when installed via requirements-ai.txt.
 """
 
 import gc
+import inspect
 import json
 import os
 import re
 import shutil
 import sys
 import threading
+import time
 from typing import Dict, Any, Optional, List
 
 from backend.knowledge_service import knowledge_service
@@ -127,17 +129,34 @@ class DualModelService:
 
         # Hardware detection (safe when torch is not installed)
         self.torch_installed = torch is not None
-        self.cuda_available = bool(torch is not None and torch.cuda.is_available())
-        self.device_name = torch.cuda.get_device_name(0) if self.cuda_available else "CPU"
+        self.cuda_hardware_available = bool(torch is not None and torch.cuda.is_available())
+        self.gpu_hardware_name = torch.cuda.get_device_name(0) if self.cuda_hardware_available else None
         self.vram_total_gb = (
             round(torch.cuda.get_device_properties(0).total_memory / (1024**3), 2)
-            if self.cuda_available else 0.0
+            if self.cuda_hardware_available else 0.0
         )
 
-        # Persist storage configuration in data/ (not inside source code directory)
+        # Persist storage & compute configuration in data/ (not inside source code directory)
         os.makedirs(DATA_DIR, exist_ok=True)
         self.config_path = os.path.join(DATA_DIR, "storage_config.json")
+        self.compute_config_path = os.path.join(DATA_DIR, "compute_config.json")
         self.hf_token_path = os.path.join(DATA_DIR, "hf_token.json")
+
+        # Load persisted CPU/GPU preference ('auto', 'gpu', or 'cpu')
+        self.compute_preference = "auto"
+        if os.path.exists(self.compute_config_path):
+            try:
+                with open(self.compute_config_path, "r", encoding="utf-8") as f:
+                    ccfg = json.load(f)
+                pref = str(ccfg.get("mode") or "auto").strip().lower()
+                if pref in ("auto", "gpu", "cpu"):
+                    self.compute_preference = pref
+            except Exception as e:
+                print(f"[!] Warning reading compute config: {e}", flush=True)
+
+        self.cuda_available = False
+        self.device_name = "CPU"
+        self._apply_compute_preference()
         legacy_config_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "storage_config.json"))
         default_storage_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "models"))
         self.storage_dir = default_storage_dir
@@ -171,11 +190,128 @@ class DualModelService:
         )
         self.loading = False
         self.download_progress = None
+        self._load_progress: Dict[str, Any] = self._make_idle_progress()
         self.active_model_instance = None
         self.active_tokenizer = None
         self.loaded_repo_id = None
         self.loaded_gguf_file = None
         self.verification_info = None
+
+    @staticmethod
+    def _make_idle_progress() -> Dict[str, Any]:
+        return {
+            "stage": "idle",
+            "stage_label": "Idle",
+            "percent": 0,
+            "indeterminate": False,
+            "repo_id": None,
+            "filename": None,
+            "downloaded_bytes": 0,
+            "total_bytes": 0,
+            "cached": False,
+            "started_at": None,
+            "completed_at": None,
+            "elapsed_seconds": 0.0,
+            "message": "",
+        }
+
+    def _update_load_progress(self, **kwargs: Any) -> None:
+        with self._lock:
+            self._load_progress.update(kwargs)
+            stage = self._load_progress.get("stage", "idle")
+            if stage in ("verifying", "downloading", "initializing", "ready"):
+                self.download_progress = int(self._load_progress.get("percent", 0))
+            elif stage == "idle":
+                self.download_progress = None
+
+    def _get_load_progress_snapshot(self) -> Dict[str, Any]:
+        with self._lock:
+            snap = dict(self._load_progress)
+        started = snap.get("started_at")
+        completed = snap.get("completed_at")
+        if started is not None:
+            end_ts = completed if completed is not None else time.time()
+            snap["elapsed_seconds"] = round(max(0.0, end_ts - started), 1)
+        else:
+            snap["elapsed_seconds"] = 0.0
+        return snap
+
+    def _apply_compute_preference(self) -> None:
+        """Applies compute_preference ('auto' | 'gpu' | 'cpu') against detected CUDA hardware."""
+        use_gpu = self.cuda_hardware_available and self.compute_preference in ("auto", "gpu")
+        self.cuda_available = use_gpu
+        self.device_name = (self.gpu_hardware_name or "CUDA GPU") if use_gpu else "CPU"
+
+    def set_compute_mode(self, mode: str) -> Dict[str, Any]:
+        """Switches active compute preference between 'cpu', 'gpu', and 'auto'."""
+        cleaned = (mode or "").strip().lower()
+        if cleaned not in ("cpu", "gpu", "auto"):
+            raise ValueError("Invalid compute mode. Expected 'cpu', 'gpu', or 'auto'.")
+
+        with self._lock:
+            if self.loading:
+                raise ValueError("Cannot switch CPU/GPU mode while a model is actively loading.")
+
+            # Refresh CUDA hardware detection in case environment changed
+            if torch is not None:
+                try:
+                    self.cuda_hardware_available = bool(torch.cuda.is_available())
+                    if self.cuda_hardware_available:
+                        self.gpu_hardware_name = torch.cuda.get_device_name(0)
+                        self.vram_total_gb = round(
+                            torch.cuda.get_device_properties(0).total_memory / (1024**3), 2
+                        )
+                except Exception:
+                    pass
+
+            if cleaned == "gpu" and not self.cuda_hardware_available:
+                if torch is None:
+                    raise ValueError(
+                        "GPU mode requires PyTorch with CUDA support. "
+                        "Install optional AI packages first (pip install -r requirements-ai.txt or INSTALL_AI=true in Docker)."
+                    )
+                raise ValueError(
+                    "No CUDA GPU is exposed to PyTorch right now. "
+                    "In Docker Desktop, launch with GPU passthrough: "
+                    "docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build. "
+                    "On native Windows, install CUDA PyTorch: "
+                    "pip install --upgrade --force-reinstall torch --index-url https://download.pytorch.org/whl/cu124"
+                )
+
+            prev_cuda = self.cuda_available
+            self.compute_preference = cleaned
+            self._apply_compute_preference()
+
+            try:
+                os.makedirs(os.path.dirname(self.compute_config_path), exist_ok=True)
+                with open(self.compute_config_path, "w", encoding="utf-8") as f:
+                    json.dump({"mode": self.compute_preference}, f, indent=2)
+            except Exception as e:
+                print(f"[!] Warning saving compute config: {e}", flush=True)
+
+            is_loaded = self.active_model_instance is not None
+            reload_required = is_loaded and (prev_cuda != self.cuda_available)
+            if not is_loaded:
+                self.status = "ready_gpu" if self.cuda_available else "ready_cpu"
+                self.status_message = (
+                    f"Dual Engine Ready: CUDA acceleration active on {self.device_name}."
+                    if self.cuda_available
+                    else "Zero-Latency Rules Engine Ready (CPU Mode selected)."
+                )
+
+            mode_label = f"GPU ({self.device_name})" if self.cuda_available else "CPU"
+            msg = f"Switched to {mode_label} mode."
+            if reload_required:
+                msg += " Click 'Reload Model' to move the currently loaded model to the new device."
+
+            return {
+                "success": True,
+                "compute_mode": "gpu" if self.cuda_available else "cpu",
+                "compute_preference": self.compute_preference,
+                "reload_required": reload_required,
+                "message": msg,
+                "system_status": self.get_system_status(),
+            }
 
     def _load_hf_token(self) -> None:
         """Loads Hugging Face token from environment (Docker/host) or data/hf_token.json."""
@@ -323,7 +459,7 @@ class DualModelService:
         storage_info = self.get_storage_info()
 
         vram_free_gb = 0.0
-        if self.cuda_available and torch is not None:
+        if self.cuda_hardware_available and torch is not None:
             try:
                 free_bytes, _ = torch.cuda.mem_get_info()
                 vram_free_gb = round(free_bytes / (1024**3), 2)
@@ -333,6 +469,7 @@ class DualModelService:
         with self._lock:
             is_loaded = self.active_model_instance is not None
             hf_status = self.get_hf_token_status()
+            progress_snap = self._get_load_progress_snapshot()
             return {
                 "conversational_model": self.conversational_repo,
                 "conversational_gguf": self.conversational_gguf,
@@ -343,9 +480,14 @@ class DualModelService:
                 "status_message": self.status_message,
                 "loading": self.loading,
                 "download_progress": self.download_progress,
+                "load_progress": progress_snap,
                 "active_model": self.loaded_gguf_file if is_loaded else None,
                 "is_model_loaded": is_loaded,
                 "cuda_available": self.cuda_available,
+                "cuda_hardware_available": self.cuda_hardware_available,
+                "gpu_hardware_name": self.gpu_hardware_name,
+                "compute_mode": "gpu" if self.cuda_available else "cpu",
+                "compute_preference": self.compute_preference,
                 "gpu_device": self.device_name,
                 "vram_total_gb": self.vram_total_gb,
                 "vram_free_gb": vram_free_gb,
@@ -374,6 +516,7 @@ class DualModelService:
             "cached": False,
             "local_path": None,
             "file_size_gb": 0.0,
+            "file_size_bytes": 0,
             "free_disk_gb": free_gb,
             "storage_dir": self.storage_dir,
             "status": f"Checking Hugging Face repository metadata (Storage: {self.storage_dir})..."
@@ -394,6 +537,7 @@ class DualModelService:
                     "cached": True,
                     "local_path": cached_file,
                     "file_size_gb": size_gb,
+                    "file_size_bytes": size_bytes,
                     "status": f"Verified in storage ({size_gb} GB in {self.storage_dir}). Skipping download."
                 })
                 return info
@@ -406,6 +550,7 @@ class DualModelService:
                 size_bytes = target_sibling.size
                 size_gb = round(size_bytes / (1024**3), 2)
                 info["file_size_gb"] = size_gb
+                info["file_size_bytes"] = size_bytes
 
                 if free_gb < (size_gb + 2.0):
                     info["status"] = f"Insufficient disk space in {self.storage_dir}! Needed: {size_gb} GB, Available: {free_gb} GB."
@@ -432,12 +577,42 @@ class DualModelService:
 
     def load_model_async(self, repo_id: str = LLAMA_CONVERSATIONAL_REPO, gguf_filename: str = LLAMA_CONVERSATIONAL_GGUF):
         """Pre-verifies and asynchronously loads a local GGUF model via llama-cpp-python or Transformers."""
+        started_ts = time.time()
         with self._lock:
             if self.loading:
                 return False
             self.loading = True
             self.status = "loading"
             self.status_message = f"Verifying file integrity for {gguf_filename} ({repo_id})..."
+            self._load_progress = {
+                "stage": "verifying",
+                "stage_label": "Verifying repository & local cache",
+                "percent": 5,
+                "indeterminate": False,
+                "repo_id": repo_id,
+                "filename": gguf_filename,
+                "downloaded_bytes": 0,
+                "total_bytes": 0,
+                "cached": False,
+                "started_at": started_ts,
+                "completed_at": None,
+                "elapsed_seconds": 0.0,
+                "message": self.status_message,
+            }
+            self.download_progress = 5
+
+        def _dir_bytes(path: str) -> int:
+            total = 0
+            try:
+                for root, _, files in os.walk(path):
+                    for fn in files:
+                        try:
+                            total += os.path.getsize(os.path.join(root, fn))
+                        except OSError:
+                            pass
+            except OSError:
+                pass
+            return total
 
         def _worker():
             try:
@@ -448,33 +623,190 @@ class DualModelService:
                 print(f"[+] Verification result: {verify_res['status']}", flush=True)
 
                 if not verify_res.get("verified", True):
+                    err_msg = f"Verification failed: {verify_res.get('status')}"
                     with self._lock:
                         self.status = "error"
-                        self.status_message = f"Verification failed: {verify_res.get('status')}"
+                        self.status_message = err_msg
+                    self._update_load_progress(
+                        stage="error",
+                        stage_label="Verification Failed",
+                        indeterminate=False,
+                        completed_at=time.time(),
+                        message=err_msg,
+                    )
                     return
 
                 try:
                     from huggingface_hub import hf_hub_download
                 except ImportError:
+                    err_msg = "Optional AI packages not installed. Run: pip install -r requirements-ai.txt"
                     with self._lock:
                         self.status = "error"
-                        self.status_message = "Optional AI packages not installed. Run: pip install -r requirements-ai.txt"
+                        self.status_message = err_msg
+                    self._update_load_progress(
+                        stage="error",
+                        stage_label="Missing Optional AI Packages",
+                        indeterminate=False,
+                        completed_at=time.time(),
+                        message=err_msg,
+                    )
                     return
 
+                expected_bytes = int(verify_res.get("file_size_bytes") or 0)
+                is_cached = bool(verify_res.get("cached"))
+
+                if is_cached:
+                    dl_msg = f"Found {gguf_filename} in local storage cache. Preparing to load..."
+                    with self._lock:
+                        self.status_message = dl_msg
+                    self._update_load_progress(
+                        stage="initializing",
+                        stage_label="Found in local cache",
+                        percent=75,
+                        indeterminate=True,
+                        cached=True,
+                        downloaded_bytes=expected_bytes,
+                        total_bytes=expected_bytes,
+                        message=dl_msg,
+                    )
+                else:
+                    dl_msg = f"Downloading {gguf_filename} to {self.storage_dir}..."
+                    with self._lock:
+                        self.status_message = dl_msg
+                    self._update_load_progress(
+                        stage="downloading",
+                        stage_label="Downloading model weights",
+                        percent=10,
+                        indeterminate=(expected_bytes <= 0),
+                        cached=False,
+                        downloaded_bytes=0,
+                        total_bytes=expected_bytes,
+                        message=dl_msg,
+                    )
+
                 hf_token = self.get_hf_token()
-                model_path = hf_hub_download(
-                    repo_id=repo_id,
-                    filename=gguf_filename,
-                    cache_dir=self.storage_dir,
-                    token=hf_token
-                )
+                download_kwargs: Dict[str, Any] = {
+                    "repo_id": repo_id,
+                    "filename": gguf_filename,
+                    "cache_dir": self.storage_dir,
+                    "token": hf_token,
+                }
+
+                # Track real byte progress via tqdm_class (when supported) + storage dir growth fallback
+                tqdm_reported = {"active": False}
+                if not is_cached:
+                    try:
+                        sig = inspect.signature(hf_hub_download)
+                        if "tqdm_class" in sig.parameters:
+                            service_ref = self
+
+                            class _ProgressTqdm:
+                                def __init__(self, *args, **kwargs):
+                                    self.total = int(kwargs.get("total") or expected_bytes or 0)
+                                    self.n = int(kwargs.get("initial") or 0)
+                                    self.desc = str(kwargs.get("desc") or "")
+
+                                def update(self, n=1):
+                                    self.n += int(n or 0)
+                                    total_b = self.total or expected_bytes
+                                    if total_b > 0:
+                                        tqdm_reported["active"] = True
+                                        ratio = min(1.0, max(0.0, self.n / total_b))
+                                        pct = 10 + int(ratio * 65)
+                                        dl_gb = self.n / (1024**3)
+                                        tot_gb = total_b / (1024**3)
+                                        msg = f"Downloading {gguf_filename}: {dl_gb:.2f} GB / {tot_gb:.2f} GB ({int(ratio * 100)}%)"
+                                        with service_ref._lock:
+                                            service_ref.status_message = msg
+                                        service_ref._update_load_progress(
+                                            stage="downloading",
+                                            stage_label="Downloading model weights",
+                                            percent=pct,
+                                            indeterminate=False,
+                                            downloaded_bytes=min(self.n, total_b),
+                                            total_bytes=total_b,
+                                            message=msg,
+                                        )
+
+                                def set_description(self, desc=None, refresh=True):
+                                    if desc:
+                                        self.desc = str(desc)
+
+                                def set_postfix(self, *args, **kwargs):
+                                    pass
+
+                                def refresh(self):
+                                    pass
+
+                                def close(self):
+                                    pass
+
+                                def __enter__(self):
+                                    return self
+
+                                def __exit__(self, *exc):
+                                    return False
+
+                            download_kwargs["tqdm_class"] = _ProgressTqdm
+                    except Exception:
+                        pass
+
+                stop_watch = threading.Event()
+                if not is_cached and expected_bytes > 0:
+                    baseline_bytes = _dir_bytes(self.storage_dir)
+
+                    def _watch_disk():
+                        while not stop_watch.wait(0.6):
+                            if tqdm_reported["active"]:
+                                continue
+                            delta = max(0, _dir_bytes(self.storage_dir) - baseline_bytes)
+                            if delta > 0:
+                                ratio = min(0.99, delta / expected_bytes)
+                                pct = 10 + int(ratio * 65)
+                                dl_gb = min(delta, expected_bytes) / (1024**3)
+                                tot_gb = expected_bytes / (1024**3)
+                                msg = f"Downloading {gguf_filename}: {dl_gb:.2f} GB / {tot_gb:.2f} GB ({int(ratio * 100)}%)"
+                                with self._lock:
+                                    self.status_message = msg
+                                self._update_load_progress(
+                                    stage="downloading",
+                                    stage_label="Downloading model weights",
+                                    percent=pct,
+                                    indeterminate=False,
+                                    downloaded_bytes=min(delta, expected_bytes),
+                                    total_bytes=expected_bytes,
+                                    message=msg,
+                                )
+
+                    threading.Thread(target=_watch_disk, daemon=True).start()
+
+                try:
+                    model_path = hf_hub_download(**download_kwargs)
+                finally:
+                    stop_watch.set()
+
                 print(f"[+] Verified model file path: {model_path}", flush=True)
+                actual_size = expected_bytes
+                try:
+                    actual_size = os.path.getsize(model_path)
+                except OSError:
+                    pass
 
                 # Preferred path: true quantized GGUF inference via llama-cpp-python
                 try:
                     from llama_cpp import Llama
+                    init_msg = f"Loading {gguf_filename} via llama-cpp-python onto {self.device_name}..."
                     with self._lock:
-                        self.status_message = f"Loading {gguf_filename} via llama-cpp-python on {self.device_name}..."
+                        self.status_message = init_msg
+                    self._update_load_progress(
+                        stage="initializing",
+                        stage_label=f"Loading model onto {self.device_name}",
+                        percent=82,
+                        indeterminate=True,
+                        downloaded_bytes=actual_size,
+                        total_bytes=actual_size,
+                        message=init_msg,
+                    )
                     n_gpu_layers = -1 if self.cuda_available else 0
                     llm = Llama(
                         model_path=model_path,
@@ -482,42 +814,79 @@ class DualModelService:
                         n_ctx=4096,
                         verbose=False
                     )
+                    ready_msg = f"Model {gguf_filename} active via llama.cpp on {self.device_name}."
                     with self._lock:
                         self.active_model_instance = llm
                         self.active_tokenizer = None
                         self.loaded_repo_id = repo_id
                         self.loaded_gguf_file = gguf_filename
                         self.status = "loaded_gpu" if self.cuda_available else "loaded_cpu"
-                        self.status_message = f"Model {gguf_filename} active via llama.cpp on {self.device_name}."
-                    print(f"[+] {self.status_message}", flush=True)
+                        self.status_message = ready_msg
+                    self._update_load_progress(
+                        stage="ready",
+                        stage_label="Model Ready!",
+                        percent=100,
+                        indeterminate=False,
+                        downloaded_bytes=actual_size,
+                        total_bytes=actual_size,
+                        completed_at=time.time(),
+                        message=ready_msg,
+                    )
+                    print(f"[+] {ready_msg}", flush=True)
                     return
                 except ImportError:
                     pass
 
                 # Fallback path: Hugging Face Transformers + PyTorch + gguf
                 if torch is None:
+                    err_msg = (
+                        "Neither llama-cpp-python nor PyTorch/Transformers is installed. "
+                        "Install optional local LLM support with: pip install -r requirements-ai.txt"
+                    )
                     with self._lock:
                         self.status = "error"
-                        self.status_message = (
-                            "Neither llama-cpp-python nor PyTorch/Transformers is installed. "
-                            "Install optional local LLM support with: pip install -r requirements-ai.txt"
-                        )
+                        self.status_message = err_msg
+                    self._update_load_progress(
+                        stage="error",
+                        stage_label="Missing Optional AI Packages",
+                        indeterminate=False,
+                        completed_at=time.time(),
+                        message=err_msg,
+                    )
                     return
 
                 try:
                     import gguf  # noqa: F401
                     from transformers import AutoModelForCausalLM, AutoTokenizer
                 except ImportError as imp_err:
+                    err_msg = (
+                        f"Missing optional LLM dependency ({imp_err.name}). "
+                        "Run: pip install -r requirements-ai.txt"
+                    )
                     with self._lock:
                         self.status = "error"
-                        self.status_message = (
-                            f"Missing optional LLM dependency ({imp_err.name}). "
-                            "Run: pip install -r requirements-ai.txt"
-                        )
+                        self.status_message = err_msg
+                    self._update_load_progress(
+                        stage="error",
+                        stage_label="Missing Optional AI Dependency",
+                        indeterminate=False,
+                        completed_at=time.time(),
+                        message=err_msg,
+                    )
                     return
 
+                init_msg = f"Loading {gguf_filename} onto {self.device_name} via Transformers..."
                 with self._lock:
-                    self.status_message = f"Loading {gguf_filename} onto {self.device_name} via Transformers..."
+                    self.status_message = init_msg
+                self._update_load_progress(
+                    stage="initializing",
+                    stage_label=f"Loading weights onto {self.device_name}",
+                    percent=80,
+                    indeterminate=True,
+                    downloaded_bytes=actual_size,
+                    total_bytes=actual_size,
+                    message=init_msg,
+                )
                 device = "cuda" if self.cuda_available else "cpu"
                 print(f"[*] Loading model on device: {device} (storage: {self.storage_dir})...", flush=True)
 
@@ -531,6 +900,17 @@ class DualModelService:
                     low_cpu_mem_usage=True
                 )
 
+                tok_msg = f"Initializing tokenizer for {gguf_filename}..."
+                with self._lock:
+                    self.status_message = tok_msg
+                self._update_load_progress(
+                    stage="initializing",
+                    stage_label="Initializing tokenizer",
+                    percent=94,
+                    indeterminate=True,
+                    message=tok_msg,
+                )
+
                 try:
                     tok = AutoTokenizer.from_pretrained(
                         repo_id,
@@ -541,20 +921,39 @@ class DualModelService:
                 except Exception:
                     tok = None
 
+                ready_msg = f"Model {gguf_filename} verified and active on {self.device_name}."
                 with self._lock:
                     self.active_model_instance = model
                     self.active_tokenizer = tok
                     self.loaded_repo_id = repo_id
                     self.loaded_gguf_file = gguf_filename
                     self.status = "loaded_gpu" if self.cuda_available else "loaded_cpu"
-                    self.status_message = f"Model {gguf_filename} verified and active on {self.device_name}."
-                print(f"[+] {self.status_message}", flush=True)
+                    self.status_message = ready_msg
+                self._update_load_progress(
+                    stage="ready",
+                    stage_label="Model Ready!",
+                    percent=100,
+                    indeterminate=False,
+                    downloaded_bytes=actual_size,
+                    total_bytes=actual_size,
+                    completed_at=time.time(),
+                    message=ready_msg,
+                )
+                print(f"[+] {ready_msg}", flush=True)
 
             except Exception as e:
                 print(f"[!] Error loading model: {e}", flush=True)
+                err_msg = f"Notice: {str(e)[:180]}. Operating via Zero-Latency Rules Engine."
                 with self._lock:
                     self.status = "error"
-                    self.status_message = f"Notice: {str(e)[:180]}. Operating via Zero-Latency Rules Engine."
+                    self.status_message = err_msg
+                self._update_load_progress(
+                    stage="error",
+                    stage_label="Model Load Failed",
+                    indeterminate=False,
+                    completed_at=time.time(),
+                    message=err_msg,
+                )
             finally:
                 with self._lock:
                     self.loading = False
@@ -571,6 +970,8 @@ class DualModelService:
             self.loaded_repo_id = None
             self.loaded_gguf_file = None
             self.verification_info = None
+            self.download_progress = None
+            self._load_progress = self._make_idle_progress()
             self.status = "ready_gpu" if self.cuda_available else "ready_cpu"
             self.status_message = f"Model offloaded from {self.device_name}. Operating in Zero-Latency Rules Engine mode."
 

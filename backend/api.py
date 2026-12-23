@@ -108,6 +108,10 @@ class HFTokenRequest(BaseModel):
     verify: bool = True
 
 
+class ComputeModeRequest(BaseModel):
+    mode: str  # "cpu", "gpu", or "auto"
+
+
 # API Endpoints
 @app.get("/api/health")
 def health_check():
@@ -201,6 +205,15 @@ def delete_hf_token():
         **result,
         "system_status": model_service.get_system_status(),
     }
+
+
+@app.post("/api/model/compute-mode")
+def set_compute_mode(req: ComputeModeRequest):
+    """Switches local model execution between CPU Mode and CUDA GPU Mode."""
+    try:
+        return model_service.set_compute_mode(req.mode)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @app.post("/api/chat")
