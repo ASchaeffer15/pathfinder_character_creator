@@ -1,7 +1,7 @@
 import React from 'react';
 import { 
   Shield, Heart, Eye, Activity, Dices, 
-  Download, Upload, Bot, Moon, Compass, Cpu, Loader2
+  Download, Upload, Bot, Moon, Compass, Cpu, Loader2, Database
 } from 'lucide-react';
 
 export default function Header({ 
@@ -15,7 +15,10 @@ export default function Header({
   onImportJson,
   onOpenTour,
   modelStatus,
-  onSelectTab
+  onSelectTab,
+  authState,
+  savedCharactersCount = 0,
+  onOpenVaultModal
 }) {
   const handleHpChange = (amount) => {
     const newHp = Math.max(0, Math.min(character.maxHp, character.currentHp + amount));
@@ -137,6 +140,27 @@ export default function Header({
           >
             <Moon size={16} />
             <span>Rest</span>
+          </button>
+
+          <button 
+            className="pb-action-btn"
+            onClick={onOpenVaultModal}
+            title={
+              authState?.authenticated
+                ? `Signed in as ${authState.user?.display_name} (${savedCharactersCount}/${authState.max_characters || 3} cloud slots used)`
+                : 'Sign in to save up to 3 characters in the Cloud Vault (PostgreSQL)'
+            }
+            style={{
+              borderColor: authState?.authenticated ? 'rgba(56, 189, 248, 0.5)' : undefined,
+              color: authState?.authenticated ? '#7dd3fc' : undefined
+            }}
+          >
+            <Database size={16} style={{ color: authState?.authenticated ? '#38bdf8' : '#f59e0b' }} />
+            <span>
+              {authState?.authenticated
+                ? `Vault (${savedCharactersCount}/${authState.max_characters || 3})`
+                : 'Cloud Vault'}
+            </span>
           </button>
 
           <button 

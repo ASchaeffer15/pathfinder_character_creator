@@ -17,7 +17,7 @@ import shutil
 import sys
 import threading
 import time
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, Tuple
 
 from backend.knowledge_service import knowledge_service
 
@@ -484,6 +484,8 @@ class DualModelService:
                 "active_model": self.loaded_gguf_file if is_loaded else None,
                 "is_model_loaded": is_loaded,
                 "tokenizer_loaded": bool(self.active_tokenizer is not None or (is_loaded and hasattr(self.active_model_instance, "create_completion"))),
+                "external_llm_configured": self.is_external_llm_configured(),
+                "external_llm_model": (os.getenv("LLM_API_MODEL") or "").strip() or None,
                 "cuda_available": self.cuda_available,
                 "cuda_hardware_available": self.cuda_hardware_available,
                 "gpu_hardware_name": self.gpu_hardware_name,
@@ -1038,6 +1040,53 @@ class DualModelService:
             print(f"[!] All tokenizer attempts failed. Last error: {last_err}", flush=True)
         return None
 
+    @staticmethod
+    def is_external_llm_configured() -> bool:
+        base_url = (os.getenv("LLM_API_BASE_URL") or "").strip()
+        model_name = (os.getenv("LLM_API_MODEL") or "").strip()
+        return bool(base_url.startswith(("http://", "https://")) and model_name)
+
+    def _run_external_llm(self, system_content: str, user_message: str, max_tokens: int = 450) -> Optional[Tuple[str, str]]:
+        """
+        Calls an optional OpenAI-compatible chat completions endpoint configured via
+        LLM_API_BASE_URL, LLM_API_KEY, and LLM_API_MODEL (works with free Groq, Gemini,
+        OpenRouter, or a tunneled local Ollama/LM Studio server running PathfinderAI-GGUF).
+        """
+        base_url = (os.getenv("LLM_API_BASE_URL") or "").strip().rstrip("/")
+        model_name = (os.getenv("LLM_API_MODEL") or "").strip()
+        api_key = (os.getenv("LLM_API_KEY") or "").strip()
+        if not (base_url.startswith(("http://", "https://")) and model_name):
+            return None
+
+        endpoint = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
+        headers: Dict[str, str] = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+
+        payload = {
+            "model": model_name,
+            "messages": [
+                {"role": "system", "content": system_content},
+                {"role": "user", "content": user_message},
+            ],
+            "max_tokens": max_tokens,
+            "temperature": 0.7,
+        }
+
+        import httpx
+        resp = httpx.post(endpoint, headers=headers, json=payload, timeout=30.0)
+        resp.raise_for_status()
+        data = resp.json()
+        choices = data.get("choices") or []
+        if not choices:
+            return None
+        msg = choices[0].get("message") or {}
+        content = (msg.get("content") or choices[0].get("text") or "").strip()
+        if not content:
+            return None
+        print(f"[+] External LLM ({model_name}) generated {len(content)} chars.", flush=True)
+        return content, model_name
+
     def _run_active_llm(self, prompt: str, max_tokens: int = 450, deterministic: bool = False) -> Optional[str]:
         """Thread-safely invokes the loaded local LLM if present."""
         with self._lock:
@@ -1223,8 +1272,9 @@ Key Directives:
 3. Be inspiring, articulate, warm, and mechanically precise."""
         )
 
+        system_content = f"{persona_header}\n\n{rag_context}\n\n{char_desc}"
+
         try:
-            system_content = f"{persona_header}\n\n{rag_context}\n\n{char_desc}"
             prompt = self._format_chat_prompt(system_content, user_message)
             text = self._run_active_llm(prompt, max_tokens=450, deterministic=False)
             if text:
@@ -1235,6 +1285,19 @@ Key Directives:
                 }
         except Exception as e:
             print(f"[!] Error in active local LLM inference: {e}", flush=True)
+
+        if self.is_external_llm_configured():
+            try:
+                ext_res = self._run_external_llm(system_content, user_message, max_tokens=450)
+                if ext_res:
+                    ext_text, ext_model = ext_res
+                    return {
+                        "reply": ext_text,
+                        "suggested_action": self._detect_action(ext_text, character_context),
+                        "model_source": f"External LLM ({ext_model})"
+                    }
+            except Exception as e:
+                print(f"[!] Error in external LLM API call: {e}", flush=True)
 
         return self._rule_reasoning_engine(user_message, character_context, rag_hits)
 

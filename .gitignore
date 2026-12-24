@@ -39,6 +39,9 @@ data/pfsrd2_cache/
 data/storage_config.json
 data/hf_token.json
 data/compute_config.json
+data/characters.db
+data/characters.db-shm
+data/characters.db-wal
 data/pathbuildertest.json
 backend/storage_config.json
 dist_installer/

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from backend import feat_excel_service
 from backend.knowledge_service import knowledge_service
 from backend.model_service import model_service
+from backend.database_service import character_vault
 from backend.api import app
 
 
@@ -28,6 +29,9 @@ def run_tests():
     orig_gpu_hw_name = model_service.gpu_hardware_name
     orig_cuda_avail = model_service.cuda_available
     orig_device_name = model_service.device_name
+    orig_vault_url = character_vault.database_url
+    orig_vault_sqlite = character_vault.sqlite_path
+    orig_vault_init = character_vault._initialized
 
     with tempfile.TemporaryDirectory() as tmpdir:
         try:
@@ -36,6 +40,9 @@ def run_tests():
             knowledge_service.store_file = os.path.join(tmpdir, "knowledge_vectors.json")
             model_service.hf_token_path = os.path.join(tmpdir, "hf_token.json")
             model_service.compute_config_path = os.path.join(tmpdir, "compute_config.json")
+            character_vault.database_url = None
+            character_vault.sqlite_path = os.path.join(tmpdir, "test_characters.db")
+            character_vault._initialized = False
             model_service._hf_token = None
             model_service._hf_username = None
             model_service._hf_token_source = None
@@ -214,6 +221,127 @@ def run_tests():
                 model_service.active_model_instance = orig_model_inst
                 model_service.loaded_gguf_file = orig_loaded_gguf
 
+            # 15. Authentication & Per-User Character Vault (strict max 3 characters per user + isolation)
+            anon_me = client.get('/api/auth/me')
+            assert anon_me.status_code == 200 and anon_me.json()['authenticated'] is False
+            assert client.get('/api/characters').status_code == 401
+
+            # Register User A
+            reg_a = client.post('/api/auth/register', json={
+                'email': 'playerA@example.com',
+                'password': 'StrongPassword123',
+                'display_name': 'Player A'
+            })
+            assert reg_a.status_code == 200, reg_a.text
+            assert reg_a.json()['authenticated'] is True
+            assert reg_a.json()['max_characters'] == 3
+
+            # Duplicate email rejected (409)
+            dup = client.post('/api/auth/register', json={
+                'email': 'PLAYERA@example.com',
+                'password': 'StrongPassword123',
+            })
+            assert dup.status_code == 409
+
+            # Save 3 characters (slots 1, 2, 3)
+            created_ids = []
+            for idx in range(1, 4):
+                c_res = client.post('/api/characters', json={
+                    'character_data': {
+                        'name': f'Hero {idx}',
+                        'level': idx * 3,
+                        'ancestry': 'Elf',
+                        'class': 'Wizard'
+                    }
+                })
+                assert c_res.status_code == 201, c_res.text
+                assert c_res.json()['count'] == idx
+                created_ids.append(c_res.json()['character']['id'])
+
+            # 4th character MUST be rejected with 409 Conflict (max 3 enforced!)
+            fourth = client.post('/api/characters', json={
+                'character_data': {'name': 'Hero 4', 'level': 10, 'ancestry': 'Dwarf', 'class': 'Fighter'}
+            })
+            assert fourth.status_code == 409, fourth.text
+
+            # Updating an existing slot still succeeds even when at 3/3
+            upd = client.put(f'/api/characters/{created_ids[0]}', json={
+                'character_data': {'name': 'Hero 1 Ascended', 'level': 15, 'ancestry': 'Elf', 'class': 'Wizard'}
+            })
+            assert upd.status_code == 200 and upd.json()['character']['name'] == 'Hero 1 Ascended'
+
+            # Logout revokes session
+            out = client.post('/api/auth/logout')
+            assert out.status_code == 200
+            assert client.get('/api/characters').status_code == 401
+
+            # User B isolation: cannot touch User A's characters, gets own 3 slots
+            client_b = TestClient(app)
+            reg_b = client_b.post('/api/auth/register', json={
+                'email': 'playerB@example.com',
+                'password': 'AnotherPassword99',
+                'display_name': 'Player B'
+            })
+            assert reg_b.status_code == 200
+            assert client_b.get('/api/characters').json()['count'] == 0
+            assert client_b.delete(f'/api/characters/{created_ids[0]}').status_code == 404
+            assert client_b.put(f'/api/characters/{created_ids[0]}', json={'character_data': {'name': 'Hacked'}}).status_code == 404
+
+            # User A logs back in, deletes slot 3, and can now save a new 3rd character
+            bad_login = client.post('/api/auth/login', json={'email': 'playerA@example.com', 'password': 'WrongPassword'})
+            assert bad_login.status_code == 401
+            ok_login = client.post('/api/auth/login', json={'email': 'playerA@example.com', 'password': 'StrongPassword123'})
+            assert ok_login.status_code == 200 and ok_login.json()['character_count'] == 3
+
+            del_c = client.delete(f'/api/characters/{created_ids[2]}')
+            assert del_c.status_code == 200 and del_c.json()['count'] == 2
+
+            recreate = client.post('/api/characters', json={
+                'character_data': {'name': 'Hero 4 Allowed', 'level': 10, 'ancestry': 'Dwarf', 'class': 'Fighter'}
+            })
+            assert recreate.status_code == 201 and recreate.json()['count'] == 3
+
+            # 16. External OpenAI-compatible LLM API support (never leaks LLM_API_KEY in /api/model/status)
+            import httpx
+            orig_ext_url = os.environ.get("LLM_API_BASE_URL")
+            orig_ext_key = os.environ.get("LLM_API_KEY")
+            orig_ext_model = os.environ.get("LLM_API_MODEL")
+            orig_httpx_post = httpx.post
+
+            class _FakeExtResp:
+                def raise_for_status(self):
+                    return None
+                def json(self):
+                    return {"choices": [{"message": {"content": "External Groq response: Demoralize inflicts Frightened 1."}}]}
+
+            try:
+                os.environ["LLM_API_BASE_URL"] = "https://api.groq.com/openai/v1"
+                os.environ["LLM_API_KEY"] = "gsk_super_secret_test_key_999"
+                os.environ["LLM_API_MODEL"] = "llama-3.3-70b-versatile"
+                httpx.post = lambda *a, **kw: _FakeExtResp()
+
+                st_ext = client.get('/api/model/status')
+                assert st_ext.status_code == 200
+                assert st_ext.json()['external_llm_configured'] is True
+                assert st_ext.json()['external_llm_model'] == 'llama-3.3-70b-versatile'
+                assert 'gsk_super_secret_test_key_999' not in st_ext.text
+
+                ext_chat = client.post('/api/chat', json={
+                    'message': 'How useful is Demoralize?',
+                    'use_rag': False,
+                    'character_context': None
+                })
+                assert ext_chat.status_code == 200, ext_chat.text
+                assert 'External Groq response' in ext_chat.json()['reply']
+                assert 'External LLM (llama-3.3-70b-versatile)' == ext_chat.json()['model_source']
+            finally:
+                httpx.post = orig_httpx_post
+                for k, v in (("LLM_API_BASE_URL", orig_ext_url), ("LLM_API_KEY", orig_ext_key), ("LLM_API_MODEL", orig_ext_model)):
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
+
             print("[+] All API & security assertions PASSED!")
         finally:
             feat_excel_service.CUSTOM_FEATS_FILE = orig_custom_file
@@ -231,6 +359,9 @@ def run_tests():
             model_service.gpu_hardware_name = orig_gpu_hw_name
             model_service.cuda_available = orig_cuda_avail
             model_service.device_name = orig_device_name
+            character_vault.database_url = orig_vault_url
+            character_vault.sqlite_path = orig_vault_sqlite
+            character_vault._initialized = orig_vault_init
             if orig_hf_env is None:
                 os.environ.pop("HF_TOKEN", None)
             else:

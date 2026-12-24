@@ -8,7 +8,7 @@ import os
 import re
 from pathlib import Path
 from typing import Dict, Any, Optional, List
-from fastapi import FastAPI, HTTPException, Request, UploadFile, File
+from fastapi import FastAPI, HTTPException, Request, Response, UploadFile, File
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, HTMLResponse
@@ -16,6 +16,12 @@ from pydantic import BaseModel, Field
 
 from backend.model_service import model_service
 from backend.knowledge_service import knowledge_service
+from backend.database_service import (
+    character_vault,
+    MAX_CHARACTERS_PER_USER,
+    SESSION_COOKIE_NAME,
+    SESSION_DURATION_DAYS,
+)
 
 MAX_EXCEL_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 _REPO_ID_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
@@ -40,7 +46,7 @@ _extra_origins = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_default_origins + _extra_origins,
-    allow_credentials=False,
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -112,10 +118,208 @@ class ComputeModeRequest(BaseModel):
     mode: str  # "cpu", "gpu", or "auto"
 
 
+class RegisterRequest(BaseModel):
+    email: str
+    password: str
+    display_name: str = ""
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class SaveCharacterRequest(BaseModel):
+    character_data: Dict[str, Any]
+
+
+def _extract_session_token(request: Request) -> Optional[str]:
+    cookie_tok = request.cookies.get(SESSION_COOKIE_NAME)
+    if cookie_tok:
+        return cookie_tok
+    auth_header = request.headers.get("authorization") or ""
+    if auth_header.lower().startswith("bearer "):
+        return auth_header[7:].strip() or None
+    return None
+
+
+def _is_https_request(request: Request) -> bool:
+    forwarded_proto = (request.headers.get("x-forwarded-proto") or "").lower()
+    if forwarded_proto == "https":
+        return True
+    return request.url.scheme == "https"
+
+
+def _set_session_cookie(response: Response, request: Request, raw_token: str) -> None:
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=raw_token,
+        httponly=True,
+        samesite="lax",
+        secure=_is_https_request(request),
+        max_age=SESSION_DURATION_DAYS * 86400,
+        path="/",
+    )
+
+
+def _require_auth_user(request: Request) -> Dict[str, Any]:
+    user = character_vault.get_user_by_session(_extract_session_token(request))
+    if user is None:
+        raise HTTPException(status_code=401, detail="Please sign in to access your saved characters.")
+    return user
+
+
 # API Endpoints
 @app.get("/api/health")
 def health_check():
-    return {"status": "ok", "service": "PathfinderAI & Llama 3.2 Dual-Engine Backend"}
+    return {
+        "status": "ok",
+        "service": "PathfinderAI & Llama 3.2 Dual-Engine Backend",
+        "database_backend": character_vault.backend_label,
+    }
+
+
+# ------------------------------------------------------------------
+# Authentication & PostgreSQL/SQLite Character Vault (Max 3 / User)
+# ------------------------------------------------------------------
+@app.get("/api/auth/me")
+def get_current_user(request: Request):
+    """Returns current signed-in user status, DB backend info, and character slot usage."""
+    user = character_vault.get_user_by_session(_extract_session_token(request))
+    char_count = character_vault.count_characters(user["id"]) if user else 0
+    return {
+        "authenticated": user is not None,
+        "user": user,
+        "database_backend": character_vault.backend_label,
+        "max_characters": MAX_CHARACTERS_PER_USER,
+        "character_count": char_count,
+    }
+
+
+@app.post("/api/auth/register")
+def register_account(req: RegisterRequest, request: Request, response: Response):
+    """Creates a new user account and starts an HttpOnly cookie session."""
+    try:
+        user, raw_token = character_vault.register_user(
+            email=req.email,
+            password=req.password,
+            display_name=req.display_name,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+    _set_session_cookie(response, request, raw_token)
+    return {
+        "authenticated": True,
+        "user": user,
+        "database_backend": character_vault.backend_label,
+        "max_characters": MAX_CHARACTERS_PER_USER,
+        "character_count": 0,
+    }
+
+
+@app.post("/api/auth/login")
+def login_account(req: LoginRequest, request: Request, response: Response):
+    """Authenticates an existing user with scrypt verification and sets an HttpOnly session cookie."""
+    try:
+        user, raw_token = character_vault.login_user(email=req.email, password=req.password)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=401, detail=str(e))
+
+    _set_session_cookie(response, request, raw_token)
+    return {
+        "authenticated": True,
+        "user": user,
+        "database_backend": character_vault.backend_label,
+        "max_characters": MAX_CHARACTERS_PER_USER,
+        "character_count": character_vault.count_characters(user["id"]),
+    }
+
+
+@app.post("/api/auth/logout")
+def logout_account(request: Request, response: Response):
+    """Revokes the active session in the database and clears the session cookie."""
+    character_vault.logout_session(_extract_session_token(request))
+    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    return {"success": True, "authenticated": False}
+
+
+@app.get("/api/characters")
+def list_saved_characters(request: Request):
+    """Lists the signed-in user's saved characters (up to 3 slots)."""
+    user = _require_auth_user(request)
+    chars = character_vault.list_characters(user["id"])
+    return {
+        "characters": chars,
+        "count": len(chars),
+        "limit": MAX_CHARACTERS_PER_USER,
+        "remaining": max(0, MAX_CHARACTERS_PER_USER - len(chars)),
+        "database_backend": character_vault.backend_label,
+    }
+
+
+@app.post("/api/characters", status_code=201)
+def create_saved_character(req: SaveCharacterRequest, request: Request):
+    """Saves a character into a new cloud slot (enforces max 3 characters per user)."""
+    user = _require_auth_user(request)
+    try:
+        saved = character_vault.create_character(user["id"], req.character_data)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except OverflowError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+    chars = character_vault.list_characters(user["id"])
+    return {
+        "character": saved,
+        "characters": chars,
+        "count": len(chars),
+        "limit": MAX_CHARACTERS_PER_USER,
+        "remaining": max(0, MAX_CHARACTERS_PER_USER - len(chars)),
+    }
+
+
+@app.put("/api/characters/{char_id}")
+def update_saved_character(char_id: str, req: SaveCharacterRequest, request: Request):
+    """Updates an existing saved character slot owned by the signed-in user."""
+    user = _require_auth_user(request)
+    try:
+        updated = character_vault.update_character(user["id"], char_id, req.character_data)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+    chars = character_vault.list_characters(user["id"])
+    return {
+        "character": updated,
+        "characters": chars,
+        "count": len(chars),
+        "limit": MAX_CHARACTERS_PER_USER,
+        "remaining": max(0, MAX_CHARACTERS_PER_USER - len(chars)),
+    }
+
+
+@app.delete("/api/characters/{char_id}")
+def delete_saved_character(char_id: str, request: Request):
+    """Deletes a saved character slot owned by the signed-in user."""
+    user = _require_auth_user(request)
+    deleted = character_vault.delete_character(user["id"], char_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Character slot not found.")
+
+    chars = character_vault.list_characters(user["id"])
+    return {
+        "success": True,
+        "characters": chars,
+        "count": len(chars),
+        "limit": MAX_CHARACTERS_PER_USER,
+        "remaining": max(0, MAX_CHARACTERS_PER_USER - len(chars)),
+    }
 
 
 @app.get("/api/model/status")

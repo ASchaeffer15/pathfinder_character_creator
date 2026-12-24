@@ -1,0 +1,39 @@
+# Render Blueprint — Free Web Service + Free PostgreSQL Database
+# Deploy on https://dashboard.render.com -> New + -> Blueprint -> Select this repository.
+# Notes on Render Free Tier:
+#   - Free Web Services have 512 MB RAM and spin down after 15 min of inactivity (runs Standard Mode smoothly).
+#   - Free Render Postgres databases have 1 GB storage and expire after 30 days (upgrade or point DATABASE_URL
+#     at a permanent Postgres provider such as Neon or Supabase anytime with zero code changes).
+
+services:
+  - type: web
+    name: pathfinder-character-forge
+    runtime: python
+    plan: free
+    buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+    startCommand: python run_app.py
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.11"
+      - key: HOST
+        value: "0.0.0.0"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: pathfinder-character-db
+          property: connectionString
+      # Optional: connect a free OpenAI-compatible LLM API (Groq, Google Gemini, OpenRouter,
+      # or a Cloudflare Tunnel to your own PC running PathfinderAI-GGUF via Ollama/LM Studio).
+      # Leave blank to use the built-in Zero-Latency PF2e Rules Engine ($0/mo).
+      - key: LLM_API_BASE_URL
+        sync: false
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_API_MODEL
+        sync: false
+
+databases:
+  - name: pathfinder-character-db
+    plan: free
+    databaseName: pathfinder_forge
+    user: pathfinder_user

@@ -16,6 +16,7 @@ data/srd_vault
 data/pfsrd2_cache
 data/hf_token.json
 data/compute_config.json
+data/characters.db*
 *.exe
 *.gguf
 *.bin

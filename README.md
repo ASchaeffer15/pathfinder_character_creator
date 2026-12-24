@@ -52,6 +52,7 @@ Choose whichever option feels most comfortable:
 | **Option 1: Windows 1-Click** | Most Windows users (no terminal needed) | [Python 3.10+](https://www.python.org/downloads/) | ~2 minutes |
 | **Option 2: Mac / Linux Script** | macOS and Linux users | Python 3.10+ | ~2 minutes |
 | **Option 3: Docker** | Users who already have Docker Desktop | [Docker Desktop](https://www.docker.com/products/docker-desktop/) | ~1 minute |
+| **Option 4: Free Cloud Hosting (Render)** | Share online with your tabletop group (no install!) | Free [Render.com](https://render.com) account | ~3 minutes |
 
 ---
 
@@ -134,6 +135,31 @@ Open `.env` in Notepad / TextEdit, change any value, save, and restart `run_dock
   ```
 
 </details>
+
+---
+
+### Option 4: Deploy Free Online on Render.com (PostgreSQL + User Accounts)
+
+Want to host the app online for your whole tabletop group for **$0/month**? This repository includes a 1-click **[`render.yaml`](render.yaml)** Blueprint for [Render's Free Tier](https://render.com/docs/free):
+
+1. Push/fork this repository on GitHub.
+2. Sign in to **[dashboard.render.com](https://dashboard.render.com)** → click **New +** → **Blueprint**.
+3. Select this repository and click **Apply** — Render automatically creates:
+   - A **Free Python Web Service** running Standard Mode (512 MB RAM — no GPU/PyTorch needed, prebuilt React UI included).
+   - A **Free PostgreSQL Database** automatically wired to `DATABASE_URL`.
+4. Open your live `https://<your-app>.onrender.com` URL and click **`Cloud Vault`** in the top bar!
+   - Players can **Create a Free Account** (email + password hashed with `scrypt`, stored in PostgreSQL with secure `HttpOnly` session cookies).
+   - Each player can save, load, update, and delete **up to 3 Pathfinder 2e characters** in PostgreSQL (enforced server-side).
+
+> [!IMPORTANT]
+> **Render Free Tier Limits to Know:**
+> - **15-minute idle sleep:** Free web services spin down after 15 minutes without visitors (~50s cold start on the next visit).
+> - **30-day Free Postgres expiration:** Render Free PostgreSQL databases expire after 30 days. To keep characters forever for free, create a free Postgres database on [Neon](https://neon.tech) or [Supabase](https://supabase.com) and paste its connection string into Render's `DATABASE_URL` environment variable — zero code changes required!
+> - **Standard Mode only on Render Free:** 512 MB RAM cannot load multi-GB local GPU models, so Render runs the instant Zero-Latency PF2e Rules Engine + Local RAG + Character Forge + Cloud Vault.
+> - **Want Free Generative AI Chat on Render?** In your Render service → **Environment**, set three optional variables to connect any free OpenAI-compatible LLM (still **$0/month**, zero extra RAM!):
+>   - **Groq (Free Llama 3.3 70B):** `LLM_API_BASE_URL=https://api.groq.com/openai/v1`, `LLM_API_MODEL=llama-3.3-70b-versatile`, `LLM_API_KEY=<your-free-key>`
+>   - **Google Gemini (Free):** `LLM_API_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`, `LLM_API_MODEL=gemini-2.0-flash`, `LLM_API_KEY=<your-free-key>`
+>   - **Your own PC running `PathfinderAI-GGUF` (Ollama / LM Studio + Cloudflare Tunnel):** `LLM_API_BASE_URL=https://<your-tunnel>/v1`, `LLM_API_MODEL=pathfinder-ai` (auto-falls back to the built-in Rules Engine whenever your PC is off!).
 
 ---
 
@@ -407,6 +433,9 @@ python train_lora.py --file data/my_homebrew_rules.txt --mode fine_tune
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/api/health` | Service health check |
+| `GET` | `/api/auth/me` | Check signed-in user status, DB backend, and 3-character slot usage |
+| `POST` | `/api/auth/register` / `/api/auth/login` / `/api/auth/logout` | Create account, sign in (`scrypt` + `HttpOnly` DB session cookie), or sign out |
+| `GET` / `POST` / `PUT` / `DELETE` | `/api/characters` (`/api/characters/{char_id}`) | List, save (max 3 per user), update, or delete saved characters in PostgreSQL / SQLite |
 | `GET` | `/api/model/status` | Engine status, GPU/CPU telemetry, storage info, masked HF token status |
 | `POST` | `/api/model/load` | Download and load an optional local GGUF model |
 | `POST` | `/api/model/storage-config` | Set custom model storage directory (localhost-only by default) |

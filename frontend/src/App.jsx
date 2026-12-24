@@ -15,6 +15,7 @@ import Footer from './components/Footer';
 import ShepherdTour from './components/ShepherdTour';
 import ErrorBoundary from './components/ErrorBoundary';
 import ModelProgressWidget from './components/ModelProgressWidget';
+import CharacterVaultModal from './components/CharacterVaultModal';
 import { parsePathbuilderJson } from './utils/pathbuilderAdapter';
 
 const initialCharacter = {
@@ -150,6 +151,50 @@ export default function App() {
   const [aiDrawerOpen, setAiDrawerOpen] = useState(true);
   const [diceModalOpen, setDiceModalOpen] = useState(false);
   const [lastDiceBanner, setLastDiceBanner] = useState(null);
+  const [vaultModalOpen, setVaultModalOpen] = useState(false);
+  const [authState, setAuthState] = useState({ authenticated: false, user: null, database_backend: 'Database', max_characters: 3, character_count: 0 });
+  const [savedCharacters, setSavedCharacters] = useState([]);
+  const [activeSavedCharId, setActiveSavedCharId] = useState(null);
+
+  // Load existing auth session & cloud character slots on mount
+  useEffect(() => {
+    let cancelled = false;
+    async function loadSession() {
+      try {
+        const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (cancelled) return;
+        setAuthState(data);
+        if (data.authenticated) {
+          const listRes = await fetch('/api/characters', { credentials: 'same-origin' });
+          if (listRes.ok && !cancelled) {
+            const listData = await listRes.json();
+            setSavedCharacters(listData.characters || []);
+          }
+        }
+      } catch {
+        // offline fallback
+      }
+    }
+    loadSession();
+    return () => { cancelled = true; };
+  }, []);
+
+  const handleLoadSavedCharacter = (slot) => {
+    if (!slot?.character_data) return;
+    setCharacter({
+      ...initialCharacter,
+      ...slot.character_data,
+      abilities: { ...initialCharacter.abilities, ...(slot.character_data.abilities || {}) },
+      saves: { ...initialCharacter.saves, ...(slot.character_data.saves || {}) },
+      savesProf: { ...initialCharacter.savesProf, ...(slot.character_data.savesProf || {}) },
+      skillsProf: { ...initialCharacter.skillsProf, ...(slot.character_data.skillsProf || {}) },
+      currency: { ...initialCharacter.currency, ...(slot.character_data.currency || {}) },
+    });
+    setActiveSavedCharId(slot.id);
+    setVaultModalOpen(false);
+  };
 
   // Poll live model & VRAM status for top badge
   const fetchModelStatus = async () => {
@@ -318,6 +363,9 @@ export default function App() {
         onOpenTour={() => setTourOpen(true)}
         modelStatus={modelStatus}
         onSelectTab={handleSelectTab}
+        authState={authState}
+        savedCharactersCount={savedCharacters.length}
+        onOpenVaultModal={() => setVaultModalOpen(true)}
       />
 
       {/* Main Tab Navigation */}
@@ -442,6 +490,20 @@ export default function App() {
           onOpenStudio={() => handleSelectTab('ai-studio')}
         />
       )}
+
+      {/* Cloud Character Vault & Auth Modal (Max 3 Characters / User in PostgreSQL) */}
+      <CharacterVaultModal
+        isOpen={vaultModalOpen}
+        onClose={() => setVaultModalOpen(false)}
+        authState={authState}
+        savedCharacters={savedCharacters}
+        activeSavedCharId={activeSavedCharId}
+        currentCharacter={character}
+        onAuthChange={setAuthState}
+        onCharactersChange={setSavedCharacters}
+        onLoadSavedCharacter={handleLoadSavedCharacter}
+        onActiveSlotChange={setActiveSavedCharId}
+      />
 
       {/* Interactive Shepherd Tour with Browser Cache Disable */}
       <ShepherdTour

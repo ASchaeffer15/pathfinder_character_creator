@@ -465,7 +465,7 @@ export default function AIChatDrawer({
                   display: 'flex',
                   alignItems: 'center',
                   gap: 5,
-                  color: msg.model_source.toLowerCase().includes('local llm') ? '#4ade80' : '#94a3b8'
+                  color: (msg.model_source.toLowerCase().includes('local llm') || msg.model_source.toLowerCase().includes('external llm')) ? '#4ade80' : '#94a3b8'
                 }}
               >
                 <span
@@ -473,7 +473,7 @@ export default function AIChatDrawer({
                     width: 6,
                     height: 6,
                     borderRadius: '50%',
-                    background: msg.model_source.toLowerCase().includes('local llm') ? '#4ade80' : '#64748b',
+                    background: (msg.model_source.toLowerCase().includes('local llm') || msg.model_source.toLowerCase().includes('external llm')) ? '#4ade80' : '#64748b',
                     display: 'inline-block'
                   }}
                 />

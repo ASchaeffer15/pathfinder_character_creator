@@ -13,6 +13,10 @@ services:
       - HOST=0.0.0.0
       - PORT=8000
       - HF_TOKEN=${HF_TOKEN:-}
+      - DATABASE_URL=${DATABASE_URL:-}
+      - LLM_API_BASE_URL=${LLM_API_BASE_URL:-}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_API_MODEL=${LLM_API_MODEL:-}
       - ALLOW_REMOTE_STORAGE_CONFIG=${ALLOW_REMOTE_STORAGE_CONFIG:-false}
     volumes:
       - ./data:/app/data
